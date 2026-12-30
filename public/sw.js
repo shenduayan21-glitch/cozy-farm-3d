@@ -1,9 +1,6 @@
-const CACHE = 'cozy-farm-3d-v1';
+const CACHE = 'cozy-farm-3d-v2';
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(['./', './index.html', './manifest.webmanifest', './icons/icon.svg']).catch(() => {}))
-  );
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
@@ -14,21 +11,18 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Network-first so app updates always load immediately on Android & PC; cache fallback for offline!
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then(
-      (cached) =>
-        cached ||
-        fetch(event.request)
-          .then((res) => {
-            if (res.ok && event.request.url.startsWith(self.location.origin)) {
-              const copy = res.clone();
-              caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
-            }
-            return res;
-          })
-          .catch(() => cached)
-    )
+    fetch(event.request)
+      .then((res) => {
+        if (res.ok && event.request.url.startsWith(self.location.origin)) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

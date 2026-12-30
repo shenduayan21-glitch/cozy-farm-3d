@@ -4,11 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#3d7a47" />
-  <title>Cozy Farm 3D — Classic 3D Browser Farm Game</title>
+  <title>Cozy Farm 3D — Hay Day Style Browser Farm</title>
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <meta name="description" content="Plant crops, water fields, raise cows, sheep, pigs & chickens, fulfill village orders, and expand your cozy 3D farm right in your Android or PC browser." />
   <link rel="stylesheet" href="/src/styles.css" />
 </head>
 <body>
@@ -24,13 +23,16 @@
         <div class="lvl-row"><b>Cozy Farm</b> <span class="lvl-tag" id="hud-lvl">Lv 1</span></div>
         <div class="xp-bar"><div class="xp-fill" id="hud-xp"></div></div>
       </div>
-      <div class="coin-chip">🪙 <span id="hud-coins">280</span></div>
+      <div class="coin-chip">🪙 <span id="hud-coins">180</span></div>
     </div>
 
     <div class="top-actions">
-      <button class="wood-btn" id="btn-water-all" title="Water all dry crops">💧 Water All</button>
+      <button class="wood-btn gift" id="btn-gift" title="Claim Starter Gift">🎁 Gift</button>
+      <button class="wood-btn" id="btn-water-all" title="Water all dry crops">💧 Water</button>
       <button class="wood-btn harvest" id="btn-harvest-all" title="Harvest all ready crops">🌾 Harvest</button>
-      <button class="wood-btn" id="btn-orders">📋 Orders <span class="badge hidden" id="order-badge">0</span></button>
+      <button class="wood-btn" id="btn-orders">🚚 Truck <span class="badge hidden" id="order-badge">0</span></button>
+      <button class="wood-btn" id="btn-online">🛵 Online <span class="badge green hidden" id="online-badge">!</span></button>
+      <button class="wood-btn" id="btn-craft">🥖 Craft</button>
       <button class="wood-btn" id="btn-barn">🧺 Barn</button>
       <button class="wood-btn" id="btn-shop">🛒 Shop</button>
       <button class="wood-btn icon" id="btn-save" title="Save Farm">💾</button>
@@ -38,7 +40,7 @@
     </div>
   </header>
 
-  <!-- SLIDE-OUT PANEL (Orders / Barn / Shop) -->
+  <!-- SLIDE-OUT PANEL -->
   <aside class="panel hidden" id="side-panel">
     <div class="panel-head">
       <span id="panel-title">Village Orders</span>
@@ -49,7 +51,7 @@
 
   <!-- BOTTOM SEED DOCK -->
   <footer class="bottom-hud">
-    <div class="tip-pill" id="tip-pill">Tap empty soil to plant · Tap dry crop to water · Tap ripe crop or bubble to collect!</div>
+    <div class="tip-pill" id="tip-pill">Harvest Wheat &amp; send Truck/Online Bike orders to level up &amp; unlock new crops, machines &amp; animals!</div>
     <div class="seed-dock" id="seed-dock"></div>
   </footer>
 

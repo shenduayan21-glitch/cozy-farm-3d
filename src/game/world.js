@@ -429,19 +429,43 @@ export function buildCozyWorld(scene, animals) {
   farmhouse.position.set(14.5, 0, -14.8);
   group.add(farmhouse);
 
-  // Village Market Stall in front
+  // Village Market Stall & Hay Day-style wooden Order Board in front
   const stall = buildMarketStall();
-  stall.position.set(0, 0, 14.5);
+  stall.position.set(0, 0, 14.3);
   group.add(stall);
+
+  const orderBoard = buildOrderBoard();
+  orderBoard.position.set(4.5, 0, 14.4);
+  group.add(orderBoard);
+
+  // Country dirt delivery road running along the front edge for the Farm Truck & Delivery Bike!
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0xb08d60, roughness: 0.96 });
+  const deliveryRoad = new THREE.Mesh(new THREE.BoxGeometry(118, 0.05, 4.2), roadMat);
+  deliveryRoad.position.set(0, 0.025, 17.8);
+  deliveryRoad.receiveShadow = true;
+  group.add(deliveryRoad);
+  // Subtle wheel ruts / stone border markers
+  const borderMat = new THREE.MeshStandardMaterial({ color: 0x8f7049, roughness: 0.95 });
+  for (const rz of [15.65, 19.95]) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(118, 0.07, 0.25), borderMat);
+    curb.position.set(0, 0.035, rz);
+    group.add(curb);
+  }
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0xead8b5, roughness: 0.9 });
+  for (let dx = -50; dx <= 50; dx += 4.2) {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 0.12), dashMat);
+    d.position.set(dx, 0.03, 17.8);
+    group.add(d);
+  }
 
   // Cozy duck pond with lily pads
   const pond = new THREE.Mesh(
-    new THREE.CircleGeometry(4.6, 24),
+    new THREE.CircleGeometry(4.4, 24),
     new THREE.MeshStandardMaterial({ color: 0x3b9ab8, roughness: 0.14, metalness: 0.35 })
   );
   pond.rotation.x = -Math.PI / 2;
   pond.scale.set(1.2, 0.85, 1);
-  pond.position.set(-12.5, 0.04, 12.8);
+  pond.position.set(-14.5, 0.04, 11.4);
   pond.receiveShadow = true;
   group.add(pond);
 
@@ -450,7 +474,7 @@ export function buildCozyWorld(scene, animals) {
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.35, 0), rockMat);
-    rk.position.set(-12.5 + Math.cos(a) * 5.6, 0.2, 12.8 + Math.sin(a) * 3.9);
+    rk.position.set(-14.5 + Math.cos(a) * 5.2, 0.2, 11.4 + Math.sin(a) * 3.7);
     rk.castShadow = true; group.add(rk);
   }
 
@@ -469,16 +493,19 @@ export function buildCozyWorld(scene, animals) {
     b.rotation.z = Math.PI / 2; b.position.set(hx, 0.65, hz); b.castShadow = true; group.add(b);
   });
 
-  // Framing cozy tree ring around valley meadow
-  for (let i = 0; i < 30; i++) {
-    const a = (i / 30) * Math.PI * 2;
+  // Framing cozy tree ring (kept clear of the front delivery road!)
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
     const r = 27 + (i % 3) * 4.5 + Math.random() * 3;
-    group.add(buildTree(Math.cos(a) * r, Math.sin(a) * r - 2, 0.95 + Math.random() * 0.55, i % 2));
+    const tx = Math.cos(a) * r;
+    const tz = Math.sin(a) * r - 2;
+    if (tz > 12.5 && tz < 22.8) continue;
+    group.add(buildTree(tx, tz, 0.95 + Math.random() * 0.55, i % 2));
   }
 
   // Soft distant rolling meadow hills
   const hillMat = new THREE.MeshStandardMaterial({ color: 0x528a44, roughness: 0.96 });
-  [[-46, -42, 26, 11], [0, -56, 34, 14], [46, -40, 28, 12], [-54, 10, 24, 9], [54, 14, 24, 10]].forEach(([x, z, r, h]) => {
+  [[-46, -42, 26, 11], [0, -56, 34, 14], [46, -40, 28, 12], [-54, 6, 24, 9], [54, 8, 24, 10]].forEach(([x, z, r, h]) => {
     const hm = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 12), hillMat);
     hm.scale.set(1.25, h / r, 1); hm.position.set(x, -2.5, z); group.add(hm);
   });
@@ -494,14 +521,172 @@ export function buildCozyWorld(scene, animals) {
       puff.scale.set(1.25, 0.5, 0.9);
       cg.add(puff);
     }
-    cg.position.set((Math.random() - 0.5) * 90, 24 + Math.random() * 6, -24 + (Math.random() - 0.5) * 50);
+    cg.position.set((Math.random() - 0.5) * 90, 25 + Math.random() * 6, -24 + (Math.random() - 0.5) * 50);
     group.add(cg);
     clouds.push({ g: cg, speed: 0.8 + Math.random() * 0.9 });
   }
+
+  // Small Red Farm Pickup Truck & Online Delivery Boy on Bike
+  const truck = buildFarmTruck();
+  truck.position.set(6.2, 0.05, 17.0);
+  group.add(truck);
+
+  const bike = buildDeliveryBike();
+  bike.position.set(-42, 0.05, 18.8);
+  bike.visible = false;
+  group.add(bike);
 
   // Subtle chimney smoke puffs
   const smokePos = [16.2, 5.4, -15.6];
 
   scene.add(group);
-  return { group, windmill, clouds, smokePos, barn, stall };
+  return { group, windmill, clouds, smokePos, barn, stall, orderBoard, truck, bike };
 }
+
+function buildOrderBoard() {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 });
+  const board = new THREE.MeshStandardMaterial({ color: 0x9c6b3f, roughness: 0.85 });
+  const paper = new THREE.MeshStandardMaterial({ color: 0xfdf6e3, roughness: 0.9 });
+  addBox(g, 0.16, 2.0, 0.16, dark, -0.75, 0, 0);
+  addBox(g, 0.16, 2.0, 0.16, dark, 0.75, 0, 0);
+  addBox(g, 1.9, 1.35, 0.16, board, 0, 0.95, 0);
+  addBox(g, 2.15, 0.16, 0.34, dark, 0, 2.28, 0);
+  // Little pinned order notes!
+  addBox(g, 0.45, 0.52, 0.04, paper, -0.46, 1.48, 0.1);
+  addBox(g, 0.45, 0.48, 0.04, new THREE.MeshStandardMaterial({ color: 0xfef08a }), 0.12, 1.5, 0.1);
+  addBox(g, 0.45, 0.45, 0.04, new THREE.MeshStandardMaterial({ color: 0xbbf7d0 }), 0.48, 1.06, 0.1);
+  return g;
+}
+
+// Classic red & cream Hay Day-style small pickup truck (faces +X)
+export function buildFarmTruck() {
+  const g = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.4, metalness: 0.25 });
+  const cream = new THREE.MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.55 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x2a4d69, roughness: 0.15, metalness: 0.65 });
+  const tire = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.9 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xfff3c4, emissive: 0xfacc15, emissiveIntensity: 0.6 });
+
+  // Chassis
+  addBox(g, 3.6, 0.55, 1.75, red, 0, 0.35, 0);
+  // Cab
+  addBox(g, 1.45, 0.92, 1.62, cream, 0.55, 0.88, 0);
+  addBox(g, 0.14, 0.56, 1.42, glass, 1.25, 1.02, 0);
+  // Hood
+  addBox(g, 0.95, 0.42, 1.66, red, 1.5, 0.62, 0);
+  // Wooden cargo bed rails
+  addBox(g, 1.85, 0.58, 0.12, wood, -0.95, 0.88, 0.82);
+  addBox(g, 1.85, 0.58, 0.12, wood, -0.95, 0.88, -0.82);
+  addBox(g, 0.12, 0.58, 1.72, wood, -1.82, 0.88, 0);
+  // Headlights
+  addBox(g, 0.1, 0.22, 0.28, lamp, 1.96, 0.62, 0.52);
+  addBox(g, 0.1, 0.22, 0.28, lamp, 1.96, 0.62, -0.52);
+
+  // Wheels
+  const wg = new THREE.CylinderGeometry(0.4, 0.4, 0.28, 12);
+  wg.rotateX(Math.PI / 2);
+  const wheels = [];
+  for (const [wx, wz] of [[1.15, 0.88], [1.15, -0.88], [-1.05, 0.88], [-1.05, -0.88]]) {
+    const wh = new THREE.Mesh(wg, tire);
+    wh.position.set(wx, 0.4, wz);
+    wh.castShadow = true;
+    g.add(wh);
+    wheels.push(wh);
+  }
+
+  // Toggleable harvest crates loaded when truck departs!
+  const cargo = new THREE.Group();
+  const c1 = addBox(cargo, 0.72, 0.56, 0.72, new THREE.MeshStandardMaterial({ color: 0xd99b43, roughness: 0.85 }), -0.75, 0.9, 0.34);
+  const c2 = addBox(cargo, 0.68, 0.62, 0.68, new THREE.MeshStandardMaterial({ color: 0x5ba345, roughness: 0.8 }), -0.78, 0.9, -0.38);
+  const c3 = addBox(cargo, 0.62, 0.52, 0.62, new THREE.MeshStandardMaterial({ color: 0xe67e22, roughness: 0.8 }), -1.42, 0.9, 0.0);
+  c1.castShadow = c2.castShadow = c3.castShadow = true;
+  cargo.visible = false;
+  g.add(cargo);
+
+  g.userData.wheels = wheels;
+  g.userData.cargo = cargo;
+  return g;
+}
+
+// Vibrant Online Order Delivery Boy on Motorbike/Scooter (faces +X)
+export function buildDeliveryBike() {
+  const g = new THREE.Group();
+  const scooter = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35, metalness: 0.35 });
+  const jacket = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.7 });
+  const helmet = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.45 });
+  const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const tire = new THREE.MeshStandardMaterial({ color: 0x17191e, roughness: 0.9 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xe3b18a, roughness: 0.75 });
+  const lamp = new THREE.MeshStandardMaterial({ color: 0xfff5c0, emissive: 0xfde047, emissiveIntensity: 0.9 });
+
+  // Bike frame
+  addBox(g, 1.55, 0.32, 0.42, scooter, 0, 0.34, 0);
+  addBox(g, 0.26, 0.78, 0.38, scooter, 0.55, 0.48, 0);
+  addBox(g, 0.14, 0.16, 0.82, pants, 0.56, 1.24, 0); // handlebars
+  addBox(g, 0.1, 0.18, 0.2, lamp, 0.72, 1.0, 0); // headlight
+
+  // Spinning wheels
+  const wg = new THREE.CylinderGeometry(0.28, 0.28, 0.16, 10);
+  wg.rotateX(Math.PI / 2);
+  const wheels = [];
+  for (const wx of [-0.58, 0.62]) {
+    const wh = new THREE.Mesh(wg, tire);
+    wh.position.set(wx, 0.28, 0);
+    wh.castShadow = true;
+    g.add(wh);
+    wheels.push(wh);
+  }
+
+  // Delivery boy rider
+  addBox(g, 0.38, 0.45, 0.46, pants, -0.05, 0.62, 0);
+  addBox(g, 0.42, 0.62, 0.52, jacket, 0.02, 1.02, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), skin);
+  head.position.set(0.08, 1.78, 0); g.add(head);
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), helmet);
+  helm.position.set(0.07, 1.82, 0); g.add(helm);
+
+  // Big bright green Online Delivery insulated backpack box!
+  addBox(g, 0.68, 0.66, 0.68, boxMat, -0.58, 0.9, 0);
+  addBox(g, 0.7, 0.12, 0.7, new THREE.MeshStandardMaterial({ color: 0xfef08a }), -0.58, 1.24, 0);
+
+  g.userData.wheels = wheels;
+  return g;
+}
+
+// Cozy 3D Crafting Machines (Bakery Oven, Juice Press, Dairy Mill)
+export function buildMachineMesh(id) {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
+  if (id === 'bakery') {
+    const brick = new THREE.MeshStandardMaterial({ color: 0xb5533e, roughness: 0.88 });
+    const fire = new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xf97316, emissiveIntensity: 1.2 });
+    addBox(g, 2.4, 0.95, 2.0, wood, 0, 0, 0);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), brick);
+    dome.position.set(0, 0.95, -0.1); dome.castShadow = true; g.add(dome);
+    addBox(g, 0.68, 0.55, 0.18, fire, 0, 1.0, 0.76);
+    addBox(g, 0.34, 1.2, 0.34, brick, -0.35, 1.65, -0.35);
+  } else if (id === 'juice_press') {
+    const teal = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.55 });
+    const orange = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55 });
+    addBox(g, 2.3, 0.85, 1.9, wood, 0, 0, 0);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.15, 12), orange);
+    barrel.position.set(-0.35, 1.4, 0); barrel.castShadow = true; g.add(barrel);
+    addBox(g, 0.75, 1.05, 0.75, teal, 0.6, 0.85, 0);
+    addBox(g, 2.6, 0.14, 2.2, new THREE.MeshStandardMaterial({ color: 0xfef08a }), 0, 2.2, 0);
+    for (const px of [-1.05, 1.05]) addBox(g, 0.12, 1.4, 0.12, wood, px, 0.85, 0.85);
+  } else {
+    const cream = new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.78 });
+    const roof = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.6 });
+    const cheese = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65 });
+    addBox(g, 2.5, 1.75, 2.1, cream, 0, 0, 0);
+    const rf = new THREE.Mesh(new THREE.ConeGeometry(1.9, 1.0, 4), roof);
+    rf.rotation.y = Math.PI / 4; rf.scale.set(1.2, 1, 0.95); rf.position.set(0, 2.25, 0); rf.castShadow = true; g.add(rf);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.25, 12), cheese);
+    wheel.position.set(0, 0.95, 1.18); wheel.rotation.x = Math.PI / 2; g.add(wheel);
+  }
+  return g;
+}
+
