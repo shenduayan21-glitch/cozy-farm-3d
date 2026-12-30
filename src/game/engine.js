@@ -638,6 +638,8 @@ export class CozyFarmEngine {
     const key = `${pData.gx},${pData.gz}`;
     const prev = this.cropMeshes.get(key);
     if (prev) { this.plotsGroup.remove(prev); this.cropMeshes.delete(key); }
+    const rb = this.plotBadges.get(key);
+    if (rb) { rb.remove(); this.plotBadges.delete(key); }
     const entry = this.plotMeshes.get(key);
     if (entry) this._bounce(entry.bed, 0.2, 0.32);
     pData.crop = null; pData.progress = 0; pData.stage = 0; pData.watered = false;
