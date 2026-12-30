@@ -1,0 +1,18 @@
+{
+  "name": "Cozy Farm 3D",
+  "short_name": "Cozy Farm",
+  "description": "Classic 3D browser farm game — grow crops, raise animals, fulfill village orders, and expand your farm.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#264632",
+  "theme_color": "#3d7a47",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
