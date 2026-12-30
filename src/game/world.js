@@ -103,12 +103,15 @@ export async function spawnCropModel(cropId, stage) {
   }
   try {
     const raw = await loadGLB(`./models/crops/${mapped}-${stage}.glb`);
-    const proto = groundClone(raw, {
-      width: PLOT_SIZE * 0.44,
-      depth: PLOT_SIZE * 0.44,
-    });
-    const scaleBoost = 0.68 + stage * 0.16;
-    proto.scale.setScalar(scaleBoost);
+    const targetH = cropId === 'pumpkin' ? 0.28 + stage * 0.14 : cropId === 'wheat' ? 0.36 + stage * 0.28 : 0.34 + stage * 0.26;
+    const proto = groundClone(raw, { height: targetH });
+    const pb = new THREE.Box3().setFromObject(proto);
+    const ps = new THREE.Vector3();
+    pb.getSize(ps);
+    const maxW = PLOT_SIZE * 0.42;
+    if (Math.max(ps.x, ps.z) > maxW) {
+      proto.scale.multiplyScalar(maxW / Math.max(ps.x, ps.z));
+    }
 
     const g = new THREE.Group();
     for (const [ox, oz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
@@ -265,20 +268,21 @@ export function buildCozyWorld(scene, animals) {
   const grassTex = makeRealisticGrass();
   const roadTex = makeDirtRoadTexture();
 
-  // Bright, warm cartoon green meadow (gentle rolling valley rim!)
-  const groundGeo = new THREE.PlaneGeometry(180, 180, 48, 48);
+  // Bright, warm cartoon green meadow (flat corridor along road & river!)
+  const groundGeo = new THREE.PlaneGeometry(240, 220, 48, 48);
   groundGeo.rotateX(-Math.PI / 2);
   const gp = groundGeo.attributes.position;
-  const riverZAt = (x) => 22.8 + Math.sin(x * 0.085) * 2.4;
+  const riverZAt = (x) => 22.8 + Math.sin(x * 0.06) * 1.4;
 
   for (let i = 0; i < gp.count; i++) {
     const x = gp.getX(i);
     const z = gp.getZ(i);
-    const dCenter = Math.hypot(x * 0.85, z * 0.95);
+    const dCenter = Math.hypot(x * 0.72, z * 0.92);
     let h = 0;
-    if (dCenter > 34) {
-      const k = (dCenter - 34) / 48;
-      h += Math.pow(k, 1.55) * 14 + Math.sin(x * 0.1) * Math.cos(z * 0.1) * Math.min(1, k) * 2.6;
+    const onCorridor = z > 12.0 && z < 20.0;
+    if (dCenter > 42 && !onCorridor) {
+      const k = (dCenter - 42) / 55;
+      h += Math.pow(k, 1.5) * 12 + Math.sin(x * 0.08) * Math.cos(z * 0.09) * Math.min(1, k) * 2.2;
     }
     const rDist = Math.abs(z - riverZAt(x));
     if (rDist < 4.4) {
@@ -301,23 +305,23 @@ export function buildCozyWorld(scene, animals) {
   ground.receiveShadow = true;
   group.add(ground);
 
-  // Cheerful bright sky-blue winding river (lightweight for Android!)
+  // Cheerful bright sky-blue winding river (spans full valley!)
   const river = new THREE.Mesh(
-    new THREE.PlaneGeometry(170, 14),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, metalness: 0.25, transparent: true, opacity: 0.9 })
+    new THREE.PlaneGeometry(240, 14),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, metalness: 0.2, transparent: true, opacity: 0.92 })
   );
   river.rotation.x = -Math.PI / 2;
   river.position.set(0, -0.42, 22.8);
   river.receiveShadow = true;
   group.add(river);
 
-  // Warm sandy dirt country road across the front of the farm
+  // Warm sandy dirt country road across the full valley (never clips inside view!)
   const road = new THREE.Mesh(
-    new THREE.PlaneGeometry(140, 5.4),
+    new THREE.PlaneGeometry(240, 5.4),
     new THREE.MeshStandardMaterial({ map: roadTex, color: 0xf6dfba, roughness: 0.95 })
   );
   road.rotation.x = -Math.PI / 2;
-  road.position.set(0, 0.03, 16.5);
+  road.position.set(0, 0.06, 16.5);
   road.receiveShadow = true;
   group.add(road);
 
@@ -359,26 +363,12 @@ export function buildCozyWorld(scene, animals) {
   // Order notice board / wooden cart beside road
   placeGLB('./models/kenney/cart.glb', 6.4, 11.8, { width: 3.0 }, -0.35, 0, 'truck', 'truck');
 
-  // Iconic Kenney cartoon Windmill with spinning blades!
+  // Real CC0 farm water tower (clean replacement until a dedicated CC0 windmill tower is sourced)
   const windmill = new THREE.Group();
-  windmill.position.set(-23.5, 0, -15.5);
-  loadGLB('./models/kenney/windmill.glb').then((raw) => {
-    windmill.add(groundClone(raw, { height: 9.2 }));
+  windmill.position.set(-22.5, 0, -14.8);
+  loadGLB('./models/agro/caixa_dagua.glb').then((raw) => {
+    windmill.add(groundClone(raw, { height: 7.4 }));
   });
-  const rotor = new THREE.Group();
-  rotor.position.set(0, 6.2, 1.55);
-  loadGLB('./models/kenney/blade.glb').then((raw) => {
-    for (let i = 0; i < 4; i++) {
-      const arm = new THREE.Group();
-      arm.rotation.z = (i * Math.PI) / 2;
-      const b = groundClone(raw, { height: 3.8 });
-      b.position.y = 0.2;
-      arm.add(b);
-      rotor.add(arm);
-    }
-  });
-  windmill.add(rotor);
-  windmill.userData.rotor = rotor;
   group.add(windmill);
 
   // Real CC0 farm complexes framing the valley (kept clear of machine & tree spawn spots)
@@ -398,19 +388,26 @@ export function buildCozyWorld(scene, animals) {
     placeGLB('./models/kenney/lantern.glb', lx, lz, { height: 2.8 }, 0);
   }
 
-  // Real CC0 fences around the 4 animal pastures!
+  // Real CC0 fences around the 4 animal pastures! (fence.glb long-axis is Z!)
   loadGLB('./models/kenney/fence.glb').then((raw) => {
-    const segProto = groundClone(raw, { width: 2.2 });
+    const segLen = 2.0;
+    const segProto = groundClone(raw, { depth: segLen });
     for (const a of Object.values(animals)) {
       const { x, z, w, d } = a.pasture;
       const hw = w / 2, hd = d / 2;
-      for (let fx = -hw + 1.1; fx <= hw - 0.8; fx += 2.2) {
-        const f1 = segProto.clone(true); f1.position.set(x + fx, 0, z - hd); group.add(f1);
-        const f2 = segProto.clone(true); f2.position.set(x + fx, 0, z + hd); group.add(f2);
+      const countX = Math.max(2, Math.round(w / segLen));
+      const stepX = w / countX;
+      for (let i = 0; i < countX; i++) {
+        const fx = -hw + stepX * (i + 0.5);
+        const f1 = segProto.clone(true); f1.position.set(x + fx, 0, z - hd); f1.rotation.y = Math.PI / 2; f1.scale.z = stepX / segLen; group.add(f1);
+        const f2 = segProto.clone(true); f2.position.set(x + fx, 0, z + hd); f2.rotation.y = Math.PI / 2; f2.scale.z = stepX / segLen; group.add(f2);
       }
-      for (let fz = -hd + 1.1; fz <= hd - 0.8; fz += 2.2) {
-        const f3 = segProto.clone(true); f3.position.set(x - hw, 0, z + fz); f3.rotation.y = Math.PI / 2; group.add(f3);
-        const f4 = segProto.clone(true); f4.position.set(x + hw, 0, z + fz); f4.rotation.y = Math.PI / 2; group.add(f4);
+      const countZ = Math.max(2, Math.round(d / segLen));
+      const stepZ = d / countZ;
+      for (let i = 0; i < countZ; i++) {
+        const fz = -hd + stepZ * (i + 0.5);
+        const f3 = segProto.clone(true); f3.position.set(x - hw, 0, z + fz); f3.rotation.y = 0; f3.scale.z = stepZ / segLen; group.add(f3);
+        const f4 = segProto.clone(true); f4.position.set(x + hw, 0, z + fz); f4.rotation.y = 0; f4.scale.z = stepZ / segLen; group.add(f4);
       }
     }
   });

@@ -179,7 +179,7 @@ export class CozyFarmEngine {
     this.scene.fog = new THREE.FogExp2(0xdff5ff, 0.0055);
     // Low-FOV fixed isometric camera angle (classic Hay Day look, zero rotation!)
     this.camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.5, 320);
-    this.camera.position.set(42, 42, 48);
+    this.camera.position.set(46, 46, 56);
   }
 
   _initSkyAndLights() {
@@ -1043,10 +1043,10 @@ export class CozyFarmEngine {
       el.style.left = `${p.x}px`; el.style.top = `${p.y}px`;
       el.style.display = p.visible ? 'flex' : 'none';
     };
-    placeBadge(this.barnBadge, new THREE.Vector3(-1.5, 9.2, -14.2), true, `🏚️ ${this.getBarnUsed()}/${this.getBarnCap()}`);
-    placeBadge(this.shopBadge, new THREE.Vector3(-3.2, 5.0, 11.4), true, '🛒 Shop');
+    placeBadge(this.barnBadge, new THREE.Vector3(-1.5, 4.6, -14.2), true, `🏚️ ${this.getBarnUsed()}/${this.getBarnCap()}`);
+    placeBadge(this.shopBadge, new THREE.Vector3(-3.2, 4.2, 11.4), true, '🛒 Shop');
     const readyTruck = this.state.truckSlots.filter((s) => s.order && Object.entries(s.order.needs).every(([k, q]) => (this.state.inventory[k] || 0) >= q)).length;
-    placeBadge(this.truckBadge, new THREE.Vector3(truck.position.x, 3.3, truck.position.z), this.truckAnim.phase === 'parked', readyTruck > 0 ? `🚚 ${readyTruck} Ready` : '🚚 Truck');
+    placeBadge(this.truckBadge, new THREE.Vector3(truck.position.x, 2.8, truck.position.z), this.truckAnim.phase === 'parked', readyTruck > 0 ? `🚚 ${readyTruck} Ready` : '🚚 Truck');
     if (this.bikeAnim.phase === 'parked' && this.state.onlineOrder) {
       const [gk, gq] = Object.entries(this.state.onlineOrder.needs)[0];
       this.bikeBadge.classList.remove('hidden');
