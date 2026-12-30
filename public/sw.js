@@ -1,4 +1,4 @@
-const CACHE = 'cozy-farm-3d-v3';
+const CACHE = 'cozy-farm-3d-v4';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

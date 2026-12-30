@@ -61,7 +61,7 @@ function renderPanel(state) {
             <div class="card" style="border-color:#fca5a5">
               <div class="card-row">
                 <div class="card-title">Barn Lv ${state.barnLevel} → Lv ${state.barnLevel + 1}</div>
-                <div class="card-sub" style="color:#4ade80;font-weight:700">${lastExtras.barnCap} → ${Math.min(200, lastExtras.barnCap + 20)}</div>
+                <div class="card-sub" style="color:#15803d;font-weight:800">${lastExtras.barnCap} → ${Math.min(200, lastExtras.barnCap + 20)}</div>
               </div>
               <div class="mat-row">
                 <span class="mat-chip ${hn >= cost.nail ? 'ok' : ''}">🔩 ${hn}/${cost.nail}</span>
@@ -80,7 +80,7 @@ function renderPanel(state) {
     const listHtml = owned.length
       ? owned.map(([id, g]) => {
           const q = state.inventory[id];
-          return `<div class="card"><div class="card-row"><div><div class="card-title">${g.emoji} ${g.name} <span style="color:#fde047">×${q}</span></div><div class="card-sub">Sell value: $${g.sell}</div></div><div style="display:flex;gap:5px"><button class="pbtn gold" data-sell="${id}" data-qty="1">Sell 1</button>${q > 1 ? `<button class="pbtn" data-sell="${id}" data-qty="${q}">All</button>` : ''}</div></div></div>`;
+          return `<div class="card"><div class="card-row"><div><div class="card-title">${g.emoji} ${g.name} <span style="color:#b45309">×${q}</span></div><div class="card-sub">Sell value: $${g.sell}</div></div><div style="display:flex;gap:5px"><button class="pbtn gold" data-sell="${id}" data-qty="1">Sell 1</button>${q > 1 ? `<button class="pbtn" data-sell="${id}" data-qty="${q}">All</button>` : ''}</div></div></div>`;
         }).join('')
       : `<div class="card"><div class="card-sub">Barn is empty. Harvest crops or craft items!</div></div>`;
 
@@ -90,7 +90,7 @@ function renderPanel(state) {
   } else if (openTab === 'orders') {
     $('panel-title').textContent = '🚚 Farm Truck Orders (3)';
     const banner = lastExtras.truckBusy
-      ? `<div class="card" style="border-color:#facc15"><div class="card-sub" style="color:#fef08a">🚚 Truck delivering! Returns in <b>${formatTimer(lastExtras.truckReturnIn)}</b></div></div>`
+      ? `<div class="card" style="border-color:#f59e0b;background:#fefce8"><div class="card-sub" style="color:#92400e">🚚 Truck delivering! Returns in <b>${formatTimer(lastExtras.truckReturnIn)}</b></div></div>`
       : '';
     body.innerHTML =
       banner +
@@ -101,7 +101,7 @@ function renderPanel(state) {
         const o = slot.order;
         const ok = !lastExtras.truckBusy && Object.entries(o.needs).every(([k, q]) => (state.inventory[k] || 0) >= q);
         const needs = Object.entries(o.needs).map(([k, q]) => `<span class="need-chip ${(state.inventory[k] || 0) >= q ? 'ok' : ''}">${GOODS[k]?.emoji || ''} ${state.inventory[k] || 0}/${q} ${GOODS[k]?.name || k}</span>`).join('');
-        return `<div class="card"><div class="card-row"><div class="card-title">${o.icon} ${o.title}</div><div class="card-sub" style="color:#fde047;font-weight:700">$${o.reward} · +${o.xp}XP</div></div><div class="needs-row">${needs}</div><button class="pbtn" data-truck="${idx}" ${ok ? '' : 'disabled'}>${lastExtras.truckBusy ? 'Truck Away…' : 'Send Truck 🚚'}</button></div>`;
+        return `<div class="card"><div class="card-row"><div class="card-title">${o.icon} ${o.title}</div><div class="card-sub" style="color:#b45309;font-weight:800">$${o.reward} · +${o.xp}XP</div></div><div class="needs-row">${needs}</div><button class="pbtn" data-truck="${idx}" ${ok ? '' : 'disabled'}>${lastExtras.truckBusy ? 'Truck Away…' : 'Send Truck 🚚'}</button></div>`;
       }).join('');
     body.querySelectorAll('[data-truck]').forEach((b) => b.addEventListener('click', () => engine.deliverTruckSlot(Number(b.dataset.truck))));
   } else if (openTab === 'online') {
@@ -112,7 +112,7 @@ function renderPanel(state) {
       const o = state.onlineOrder;
       const ok = Object.entries(o.needs).every(([k, q]) => (state.inventory[k] || 0) >= q);
       const needs = Object.entries(o.needs).map(([k, q]) => `<span class="need-chip ${(state.inventory[k] || 0) >= q ? 'ok' : ''}">${GOODS[k]?.emoji || ''} ${state.inventory[k] || 0}/${q} ${GOODS[k]?.name || k}</span>`).join('');
-      body.innerHTML = `<div class="card" style="border-color:#34d399"><div class="card-row"><div class="card-title">🛵 ${o.customer}</div><div class="card-sub" style="color:#4ade80;font-weight:700">$${o.reward} · +${o.xp}XP</div></div><div class="needs-row">${needs}</div><button class="pbtn" id="btn-send-bike" ${ok ? '' : 'disabled'}>Give to Bike Rider</button></div>`;
+      body.innerHTML = `<div class="card" style="border-color:#22c55e"><div class="card-row"><div class="card-title">🛵 ${o.customer}</div><div class="card-sub" style="color:#15803d;font-weight:800">$${o.reward} · +${o.xp}XP</div></div><div class="needs-row">${needs}</div><button class="pbtn" id="btn-send-bike" ${ok ? '' : 'disabled'}>Give to Bike Rider</button></div>`;
       $('btn-send-bike')?.addEventListener('click', () => engine.deliverOnlineOrder());
     }
   } else if (openTab === 'vip') {
@@ -126,7 +126,7 @@ function renderPanel(state) {
       const m = MATERIALS[o.material.item];
       const ok = Object.entries(o.needs).every(([k, q]) => (state.inventory[k] || 0) >= q);
       const needs = Object.entries(o.needs).map(([k, q]) => `<span class="need-chip ${(state.inventory[k] || 0) >= q ? 'ok' : ''}">${GOODS[k]?.emoji || ''} ${state.inventory[k] || 0}/${q} ${GOODS[k]?.name || k}</span>`).join('');
-      body.innerHTML = `<div class="card" style="border-color:#facc15"><div class="card-row"><div class="card-title">👑 ${o.guest}</div><div class="card-sub" style="color:#fde047;font-weight:700">+${o.material.qty} ${m.emoji} ${m.name}</div></div><div class="card-sub">Plus $${o.coins} &amp; +${o.xp} XP!</div><div class="needs-row">${needs}</div><button class="pbtn gold" id="btn-send-vip" ${ok ? '' : 'disabled'}>Complete VIP Order</button></div>`;
+      body.innerHTML = `<div class="card" style="border-color:#f59e0b;background:#fefce8"><div class="card-row"><div class="card-title">👑 ${o.guest}</div><div class="card-sub" style="color:#b45309;font-weight:800">+${o.material.qty} ${m.emoji} ${m.name}</div></div><div class="card-sub">Plus $${o.coins} &amp; +${o.xp} XP!</div><div class="needs-row">${needs}</div><button class="pbtn gold" id="btn-send-vip" ${ok ? '' : 'disabled'}>Complete VIP Order</button></div>`;
       $('btn-send-vip')?.addEventListener('click', () => engine.deliverVipOrder());
     }
   } else if (openTab.startsWith('machine:')) {
@@ -136,14 +136,14 @@ function renderPanel(state) {
     $('panel-title').textContent = `${def.emoji} ${def.name}`;
     const readyTotal = Object.values(ms?.ready || {}).reduce((a, b) => a + b, 0);
     const collectHtml = readyTotal > 0 ? `<button class="pbtn" id="btn-col-mach">Collect Ready (×${readyTotal})</button>` : '';
-    const busyHtml = ms?.busy ? `<div class="card" style="border-color:#facc15"><div class="card-sub" style="color:#fef08a">⏳ Crafting ${def.recipes.find((r) => r.id === ms.busy)?.name || ''}… ${Math.round(ms.progress * 100)}%</div></div>` : '';
+    const busyHtml = ms?.busy ? `<div class="card" style="border-color:#f59e0b;background:#fefce8"><div class="card-sub" style="color:#92400e">⏳ Crafting ${def.recipes.find((r) => r.id === ms.busy)?.name || ''}… ${Math.round(ms.progress * 100)}%</div></div>` : '';
     const recs = def.recipes.map((r) => {
       const locked = state.level < r.unlockLevel;
       const can = !locked && !ms?.busy && Object.entries(r.input).every(([k, q]) => (state.inventory[k] || 0) >= q);
       const inp = Object.entries(r.input).map(([k, q]) => `${q}× ${GOODS[k]?.emoji || ''} ${GOODS[k]?.name || k}`).join(' + ');
       return `<div class="card ${locked ? 'locked-card' : ''}"><div class="card-row"><div><div class="card-title">${locked ? '🔒 ' : ''}${r.emoji} ${r.name}</div><div class="card-sub">${inp} → ${formatTimer(r.time)} · +${r.xp}XP</div></div>${locked ? `<span class="lock-pill">Lv ${r.unlockLevel}</span>` : `<button class="pbtn gold" data-craft="${r.id}" ${can ? '' : 'disabled'}>Make</button>`}</div></div>`;
     }).join('');
-    body.innerHTML = `${collectHtml}${busyHtml}${recs}<button class="abtn" id="btn-all-mach" style="margin-top:4px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);color:#fff;padding:7px;border-radius:9px;cursor:pointer">← All Machines</button>`;
+    body.innerHTML = `${collectHtml}${busyHtml}${recs}<button id="btn-all-mach" style="margin-top:4px;background:#f3ebd3;border:2px solid #e5d8b8;color:#3c2a1a;font-weight:800;padding:8px;border-radius:12px;cursor:pointer;font-family:inherit">← All Machines</button>`;
     $('btn-col-mach')?.addEventListener('click', () => engine.collectAllFromMachine(id));
     $('btn-all-mach')?.addEventListener('click', () => openTabNamed('machines'));
     body.querySelectorAll('[data-craft]').forEach((b) => b.addEventListener('click', () => engine.startCraft(id, b.dataset.craft)));
@@ -246,7 +246,7 @@ function init() {
     if ($('btn-mute')) $('btn-mute').textContent = m ? '🔇' : '🔊';
   });
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js?v=3').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js?v=4').catch(() => {});
 }
 
 init();

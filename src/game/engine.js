@@ -57,7 +57,7 @@ export class CozyFarmEngine {
     this.downPos = { x: 0, y: 0 };
 
     // Live vehicle animations
-    this.truckAnim = { phase: 'parked', x: 6.4, timer: 0, pendingOrder: null };
+    this.truckAnim = { phase: 'parked', x: 6.8, timer: 0, pendingOrder: null };
     this.bikeAnim = { phase: 'waiting', x: -56, timer: 6 }; // First rider arrives quickly, then every 2 min!
     this.vipAnim = { phase: 'locked', x: -56, timer: 0 };
 
@@ -166,47 +166,51 @@ export class CozyFarmEngine {
 
   _initRenderer() {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Smooth on mid-range Android phones: cap DPR at 1.5 and skip heavy bloom post-processing
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xd8edf8, 0.0068);
-    this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 290);
-    this.camera.position.set(22, 27, 42);
+    this.scene.fog = new THREE.FogExp2(0xdff5ff, 0.0055);
+    // Low-FOV fixed isometric camera angle (classic Hay Day look, zero rotation!)
+    this.camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.5, 320);
+    this.camera.position.set(42, 42, 48);
   }
 
   _initSkyAndLights() {
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(180, 24, 14),
+      new THREE.SphereGeometry(190, 20, 12),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false,
-        uniforms: { top: { value: new THREE.Color(0x4098df) }, hor: { value: new THREE.Color(0xe6f4fb) } },
+        uniforms: { top: { value: new THREE.Color(0x38a3f1) }, hor: { value: new THREE.Color(0xe6f8ff) } },
         vertexShader: `varying vec3 vD; void main(){ vD=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-        fragmentShader: `uniform vec3 top,hor; varying vec3 vD; void main(){ float h=clamp(vD.y,0.,1.); gl_FragColor=vec4(mix(hor,top,pow(h,0.55)),1.); }`,
+        fragmentShader: `uniform vec3 top,hor; varying vec3 vD; void main(){ float h=clamp(vD.y,0.,1.); gl_FragColor=vec4(mix(hor,top,pow(h,0.5)),1.); }`,
       })
     );
     this.scene.add(sky);
-    this.scene.add(new THREE.HemisphereLight(0xdff3ff, 0x628f42, 0.96));
+    // Bright cheerful cartoon hemisphere light
+    this.scene.add(new THREE.HemisphereLight(0xf2fbff, 0x8ad15a, 1.15));
 
-    const sun = new THREE.DirectionalLight(0xfff4d6, 2.2);
-    sun.position.set(28, 42, 22);
+    const sun = new THREE.DirectionalLight(0xfff5d6, 1.9);
+    sun.position.set(28, 46, 24);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    const d = 38;
+    // Balanced 1024x1024 shadow map for smooth mid-range Android FPS
+    sun.shadow.mapSize.set(1024, 1024);
+    const d = 34;
     sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
     sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
-    sun.shadow.camera.near = 6; sun.shadow.camera.far = 115;
-    sun.shadow.bias = -0.00045;
+    sun.shadow.camera.near = 8; sun.shadow.camera.far = 120;
+    sun.shadow.bias = -0.0005;
     this.scene.add(sun);
 
     this.hoverRing = new THREE.Mesh(
       new THREE.RingGeometry(1.08, 1.28, 4),
-      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
     );
     this.hoverRing.rotation.x = -Math.PI / 2;
     this.hoverRing.rotation.z = Math.PI / 4;
@@ -218,12 +222,24 @@ export class CozyFarmEngine {
   _initControls() {
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
-    this.controls.target.set(0, 0.2, 2.8);
-    this.controls.minDistance = 11;
-    this.controls.maxDistance = 74;
-    this.controls.maxPolarAngle = Math.PI * 0.44;
-    this.controls.minPolarAngle = Math.PI * 0.14;
+    this.controls.dampingFactor = 0.09;
+    // Fixed isometric camera: pan & zoom ONLY — NO rotation!
+    this.controls.enableRotate = false;
+    this.controls.enablePan = true;
+    this.controls.enableZoom = true;
+    this.controls.screenSpacePanning = false;
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+    this.controls.touches = {
+      ONE: THREE.TOUCH.PAN,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
+    this.controls.target.set(0, 0.5, 1.5);
+    this.controls.minDistance = 26;
+    this.controls.maxDistance = 95;
     this.controls.update();
   }
 
@@ -306,7 +322,8 @@ export class CozyFarmEngine {
     for (const [, sign] of this.lockedOverlays.entries()) {
       const z = sign.zone;
       const ok = this.state.level >= z.unlockLevel;
-      sign.el.innerHTML = ok ? `🔓 ${z.name}<br><span>$${z.cost}</span>` : `🔒 Lv ${z.unlockLevel} · ${z.name}<br><span>$${z.cost}</span>`;
+      sign.el.innerHTML = ok ? `🔓 $${z.cost}` : `🔒 Lv ${z.unlockLevel}`;
+      sign.el.title = ok ? `Unlock ${z.name} for $${z.cost}` : `${z.name} unlocks at Level ${z.unlockLevel} ($${z.cost})`;
       sign.el.classList.toggle('lvl-locked', !ok);
     }
   }
@@ -373,7 +390,7 @@ export class CozyFarmEngine {
     for (const [id, def] of Object.entries(MACHINES)) {
       const ms = this.state.machines[id];
       if (ms?.owned && !this.machineMeshes.has(id)) {
-        const mesh = buildMachineMesh(id, this.world.textures.brickTex, this.world.textures.roofTex);
+        const mesh = buildMachineMesh(id);
         mesh.position.set(def.pos.x, 0, def.pos.z);
         this.scene.add(mesh);
         this.machineMeshes.set(id, mesh);
@@ -710,7 +727,7 @@ export class CozyFarmEngine {
     this.state.coins -= cost.coins;
     this.state.barnLevel += 1;
     audio.playLevelUp();
-    this._spawnParticles(-1.5, 4.5, -16, 0xfde047, 16);
+    this._spawnParticles(-1.5, 4.5, -14.2, 0xfde047, 16);
     this.cb.onToast?.(`🏚️ Barn Lv ${this.state.barnLevel}! Capacity: ${this.getBarnCap()} space`, 'success');
     this.cb.onUpdate?.(this.state, this.getExtras());
   }
@@ -746,7 +763,7 @@ export class CozyFarmEngine {
     this.state.coins += ord.reward;
     this._addXP(ord.xp);
     audio.playBikeBell(); audio.playCoin();
-    this._spawnFloat(this.world.bike.position.x, 3.0, 19.3, `+$${ord.reward} Online!`, '#4ade80');
+    this._spawnFloat(this.world.bike.position.x, 3.0, 17.6, `+$${ord.reward} Online!`, '#4ade80');
     this.cb.onToast?.(`🛵 ${ord.customer}'s order delivered! +$${ord.reward}`, 'success');
     this.state.onlineOrder = null;
     this.bikeAnim.phase = 'leaving';
@@ -766,7 +783,7 @@ export class CozyFarmEngine {
     this._addXP(ord.xp);
     const matDef = MATERIALS[ord.material.item];
     audio.playLevelUp();
-    this._spawnFloat(this.world.vipCar.position.x, 3.2, 19.3, `+${ord.material.qty} ${matDef.emoji} ${matDef.name}!`, '#fde047');
+    this._spawnFloat(this.world.vipCar.position.x, 3.2, 17.6, `+${ord.material.qty} ${matDef.emoji} ${matDef.name}!`, '#fde047');
     this.cb.onToast?.(`👑 VIP Complete! +${ord.material.qty}× ${matDef.emoji} ${matDef.name} & +$${ord.coins}`, 'success');
     this.state.vipOrder = null;
     this.vipAnim.phase = 'leaving';
@@ -944,8 +961,8 @@ export class CozyFarmEngine {
       this.truckAnim.timer = Math.max(0, this.truckAnim.timer - dt);
       truck.position.x += dt * 24;
       truck.userData.wheels.forEach((w) => (w.rotation.z -= dt * 11));
-      if (truck.position.x >= 6.4) {
-        truck.position.x = 6.4;
+      if (truck.position.x >= 6.8) {
+        truck.position.x = 6.8;
         this.truckAnim.phase = 'parked';
         this.truckAnim.timer = 0;
         const ord = this.truckAnim.pendingOrder;
@@ -954,7 +971,7 @@ export class CozyFarmEngine {
           this.state.coins += ord.reward;
           this._addXP(ord.xp);
           audio.playCoin();
-          this._spawnFloat(6.4, 3.0, 17.0, `+$${ord.reward} Truck!`, '#4ade80');
+          this._spawnFloat(6.8, 3.2, 15.8, `+$${ord.reward} Truck!`, '#4ade80');
           this.cb.onToast?.(`💰 Truck returned! +$${ord.reward} · +${ord.xp}XP`, 'success');
         }
         this.cb.onUpdate?.(this.state, this.getExtras());
@@ -966,7 +983,7 @@ export class CozyFarmEngine {
       this.bikeAnim.timer -= dt;
       if (this.bikeAnim.timer <= 0) {
         this.state.onlineOrder = generateOnlineOrder(this.state.level);
-        bike.visible = true; bike.position.set(-56, 0.05, 19.3);
+        bike.visible = true; bike.position.set(-56, 0.04, 17.6);
         this.bikeAnim.phase = 'arriving';
         audio.playBikeBell();
       }
@@ -994,7 +1011,7 @@ export class CozyFarmEngine {
         this.vipAnim.timer -= dt;
         if (this.vipAnim.timer <= 0) {
           this.state.vipOrder = generateVipOrder(this.state.level);
-          vip.visible = true; vip.position.set(-56, 0.05, 19.3);
+          vip.visible = true; vip.position.set(-56, 0.04, 17.6);
           this.vipAnim.phase = 'arriving';
           audio.playTruckHonk();
           this.cb.onToast?.('👑 Golden VIP Car is arriving with Barn materials!', 'success');
@@ -1026,10 +1043,10 @@ export class CozyFarmEngine {
       el.style.left = `${p.x}px`; el.style.top = `${p.y}px`;
       el.style.display = p.visible ? 'flex' : 'none';
     };
-    placeBadge(this.barnBadge, new THREE.Vector3(-1.5, 9.5, -16), true, `🏚️ ${this.getBarnUsed()}/${this.getBarnCap()}`);
-    placeBadge(this.shopBadge, new THREE.Vector3(-2.5, 4.9, 13.8), true, '🛒 Shop');
+    placeBadge(this.barnBadge, new THREE.Vector3(-1.5, 9.2, -14.2), true, `🏚️ ${this.getBarnUsed()}/${this.getBarnCap()}`);
+    placeBadge(this.shopBadge, new THREE.Vector3(-3.2, 5.0, 11.4), true, '🛒 Shop');
     const readyTruck = this.state.truckSlots.filter((s) => s.order && Object.entries(s.order.needs).every(([k, q]) => (this.state.inventory[k] || 0) >= q)).length;
-    placeBadge(this.truckBadge, new THREE.Vector3(truck.position.x, 3.0, truck.position.z), this.truckAnim.phase === 'parked', readyTruck > 0 ? `🚚 ${readyTruck} Ready` : '🚚 Truck');
+    placeBadge(this.truckBadge, new THREE.Vector3(truck.position.x, 3.3, truck.position.z), this.truckAnim.phase === 'parked', readyTruck > 0 ? `🚚 ${readyTruck} Ready` : '🚚 Truck');
     if (this.bikeAnim.phase === 'parked' && this.state.onlineOrder) {
       const [gk, gq] = Object.entries(this.state.onlineOrder.needs)[0];
       this.bikeBadge.classList.remove('hidden');
@@ -1186,6 +1203,17 @@ export class CozyFarmEngine {
     if (this.saveTimer >= 12) { this.saveTimer = 0; this._saveState(); }
 
     this.controls.update();
+    // Keep panning inside the lush valley while preserving fixed isometric angle
+    const tx = this.controls.target.x;
+    const tz = this.controls.target.z;
+    const cx = Math.max(-26, Math.min(26, tx));
+    const cz = Math.max(-20, Math.min(22, tz));
+    if (cx !== tx || cz !== tz) {
+      this.camera.position.x += cx - tx;
+      this.camera.position.z += cz - tz;
+      this.controls.target.x = cx;
+      this.controls.target.z = cz;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 }

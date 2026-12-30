@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#3d7a47" />
-  <title>Cozy Farm 3D — Realistic Browser Farm Game</title>
+  <meta name="theme-color" content="#4fc3f7" />
+  <title>Cozy Farm 3D — Bright Cartoon Farm</title>
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
@@ -16,41 +16,44 @@
   <div id="toast-wrap"></div>
 
   <header class="top-hud">
-    <div class="wood-pill brand-pill">
+    <div class="pill stats-pill">
       <img src="./icons/icon.svg" alt="" class="logo" />
       <div class="lvl-box">
-        <div class="lvl-row"><b>Cozy Farm</b> <span class="lvl-tag" id="hud-lvl">Lv 1</span></div>
+        <div class="lvl-row">
+          <span class="lvl-tag" id="hud-lvl">Lv 1</span>
+          <span class="xp-txt" id="hud-xp-txt">0/100 XP</span>
+        </div>
         <div class="xp-bar"><div class="xp-fill" id="hud-xp"></div></div>
-        <div class="xp-txt" id="hud-xp-txt">0/100 XP</div>
       </div>
+      <div class="stat-sep"></div>
       <div class="coin-chip">🪙 <span id="hud-coins">220</span></div>
       <button class="barn-chip" id="btn-barn-top" title="Open Barn & Upgrade">🏚️ <span id="hud-barn">4/30</span></button>
     </div>
 
     <div class="top-actions">
-      <button class="wood-btn gift" id="btn-gift">🎁 Gift</button>
-      <button class="wood-btn" id="btn-water-all">💧 Water</button>
-      <button class="wood-btn harvest" id="btn-harvest-all">🌾 Harvest</button>
-      <button class="wood-btn" id="btn-orders">🚚 Truck <span class="badge hidden" id="order-badge">0</span></button>
-      <button class="wood-btn" id="btn-online">🛵 Online <span class="badge green hidden" id="online-badge">!</span></button>
-      <button class="wood-btn vip" id="btn-vip">👑 VIP <span class="badge gold hidden" id="vip-badge">!</span></button>
-      <button class="wood-btn" id="btn-machines">⚙️ Craft</button>
-      <button class="wood-btn" id="btn-shop">🛒 Shop</button>
-      <button class="wood-btn icon" id="btn-save" title="Save">💾</button>
-      <button class="wood-btn icon" id="btn-mute" title="Audio">🔊</button>
+      <button class="hud-btn gift" id="btn-gift" title="Welcome Gift">🎁</button>
+      <button class="hud-btn" id="btn-water-all" title="Water all planted crops">💧 <span class="btn-lbl">Water</span></button>
+      <button class="hud-btn harvest" id="btn-harvest-all" title="Harvest ready crops">🌾 <span class="btn-lbl">Harvest</span></button>
+      <button class="hud-btn" id="btn-orders" title="Truck Orders">🚚 <span class="btn-lbl">Truck</span> <span class="badge hidden" id="order-badge">0</span></button>
+      <button class="hud-btn" id="btn-online" title="Online Delivery">🛵 <span class="btn-lbl">Online</span> <span class="badge green hidden" id="online-badge">!</span></button>
+      <button class="hud-btn vip" id="btn-vip" title="VIP Orders">👑 <span class="btn-lbl">VIP</span> <span class="badge gold hidden" id="vip-badge">!</span></button>
+      <button class="hud-btn" id="btn-machines" title="Crafting Machines">⚙️ <span class="btn-lbl">Craft</span></button>
+      <button class="hud-btn shop" id="btn-shop" title="Farm Shop">🛒 <span class="btn-lbl">Shop</span></button>
+      <button class="hud-btn icon" id="btn-save" title="Save Farm">💾</button>
+      <button class="hud-btn icon" id="btn-mute" title="Toggle Audio">🔊</button>
     </div>
   </header>
 
   <aside class="panel hidden" id="side-panel">
     <div class="panel-head">
       <span id="panel-title">Barn</span>
-      <button class="close-btn" id="panel-close">✕</button>
+      <button class="close-btn" id="panel-close" aria-label="Close panel">✕</button>
     </div>
     <div class="panel-body" id="panel-body"></div>
   </aside>
 
   <footer class="bottom-hud">
-    <div class="tip-pill" id="tip-pill">Click soil to plant · Click 3D Barn, Shop, Machines &amp; Vehicles directly!</div>
+    <div class="tip-pill" id="tip-pill">Drag to pan · Pinch/Scroll to zoom · Tap crops, Barn, Shop &amp; Trucks</div>
     <div class="seed-dock" id="seed-dock"></div>
   </footer>
 
