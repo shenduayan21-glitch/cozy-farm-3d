@@ -124,8 +124,8 @@ export class CozyFarmEngine {
     this.scene.fog = new THREE.FogExp2(0xd6ecfa, 0.0085);
 
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 240);
-    // Slightly pulled back to frame the front country delivery road, truck & bike clearly!
-    this.camera.position.set(17, 21, 29);
+    // Framed so the front country delivery road, truck & bike sit cleanly above the bottom seed dock!
+    this.camera.position.set(19, 25, 37);
   }
 
   _initSkyAndLights() {
@@ -168,9 +168,9 @@ export class CozyFarmEngine {
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.target.set(0, 0.4, 2.2);
+    this.controls.target.set(0, 0.2, 4.2);
     this.controls.minDistance = 10;
-    this.controls.maxDistance = 56;
+    this.controls.maxDistance = 62;
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.minPolarAngle = Math.PI * 0.16;
     this.controls.update();
