@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -249,6 +250,7 @@ for (const b of cropBeds) {
 
 // ---------------- GLB LOADER & HELPERS ----------------
 const gltfLoader = new GLTFLoader();
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
 const nightGlowMats = [];
 const lanternGlows = [];
@@ -410,7 +412,7 @@ async function buildValley() {
   for (const [lx, lz] of [[-12, 7.2], [-4, 7.2], [4, 7.2], [12, 7.2], [20, 7.2], [-2.2, 13.8], [2.2, 13.8]]) {
     place('props/lantern.glb', lx, lz, { height: 2.8 }, 0);
     const sp = new THREE.Sprite(glowSpriteMat);
-    sp.position.set(lx, 2.55, lz); sp.scale.set(3.2, 3.2, 1);
+    sp.position.set(lx, 2.35, lz); sp.scale.set(2.0, 2.0, 1);
     scene.add(sp); lanternGlows.push(sp);
   }
 

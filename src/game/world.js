@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { PLOT_SIZE } from './constants.js';
 import {
   makeRealisticGrass,
@@ -11,6 +12,7 @@ import {
 } from './textures.js';
 
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 const glbCache = new Map();
 
 export function loadGLB(url, attempt = 0) {
