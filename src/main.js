@@ -246,7 +246,7 @@ function init() {
     if ($('btn-mute')) $('btn-mute').textContent = m ? '🔇' : '🔊';
   });
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js?v=4').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js?v=5').catch(() => {});
 }
 
 init();
