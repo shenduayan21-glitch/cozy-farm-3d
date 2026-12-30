@@ -1,4 +1,4 @@
-import{M as v,O as Ae,B as fe,F as le,S,U as H,V as M,W as N,H as G,N as De,C as Be,a as x,b as p,A as de,c as Fe,R as Ue,d as Le,e as Ie,L as Ne,f as Ge,g as ke,h as pe,i as Oe,j as je,k as Qe,P as Ve,l as X,m as me,n as He,o as We,p as Xe,q as $e,r as ge,s as ve,t as qe,D as we,u as ee,v as y,w as F,G as te,x as Ke,y as Ye,z as Ze,E as Je,I as et,J as tt,K as st,Q as $,T as se,X as at,Y as he}from"./meshopt_decoder.module-C3wTP5fB.js";const Me={name:"CopyShader",uniforms:{tDiffuse:{value:null},opacity:{value:1}},vertexShader:`
+import{M as v,O as Ae,B as fe,F as le,S,U as H,V as M,W as N,H as G,N as De,C as Be,a as x,b as p,A as de,c as Fe,R as Ue,d as Le,e as Ie,L as Ne,f as Ge,g as ke,h as pe,i as Oe,j as je,k as Qe,P as Ve,l as X,m as me,n as He,o as We,p as Xe,q as $e,r as ge,s as ve,t as qe,D as we,u as ee,v as y,w as F,G as te,x as Ke,y as Ye,z as Ze,E as Je,I as et,J as tt,K as st,Q as $,T as se,X as at,Y as he}from"./meshopt_decoder.module-DmAnGrAc.js";const Me={name:"CopyShader",uniforms:{tDiffuse:{value:null},opacity:{value:1}},vertexShader:`
 
 		varying vec2 vUv;
 
