@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#3d7a47" />
-  <title>Cozy Farm 3D — Hay Day Style Browser Farm</title>
+  <title>Cozy Farm 3D — Realistic Browser Farm Game</title>
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
@@ -15,43 +15,42 @@
   <div id="world-overlays"></div>
   <div id="toast-wrap"></div>
 
-  <!-- TOP BAR -->
   <header class="top-hud">
     <div class="wood-pill brand-pill">
       <img src="./icons/icon.svg" alt="" class="logo" />
       <div class="lvl-box">
         <div class="lvl-row"><b>Cozy Farm</b> <span class="lvl-tag" id="hud-lvl">Lv 1</span></div>
         <div class="xp-bar"><div class="xp-fill" id="hud-xp"></div></div>
+        <div class="xp-txt" id="hud-xp-txt">0/100 XP</div>
       </div>
-      <div class="coin-chip">🪙 <span id="hud-coins">180</span></div>
+      <div class="coin-chip">🪙 <span id="hud-coins">220</span></div>
+      <button class="barn-chip" id="btn-barn-top" title="Open Barn & Upgrade">🏚️ <span id="hud-barn">4/30</span></button>
     </div>
 
     <div class="top-actions">
-      <button class="wood-btn gift" id="btn-gift" title="Claim Starter Gift">🎁 Gift</button>
-      <button class="wood-btn" id="btn-water-all" title="Water all dry crops">💧 Water</button>
-      <button class="wood-btn harvest" id="btn-harvest-all" title="Harvest all ready crops">🌾 Harvest</button>
+      <button class="wood-btn gift" id="btn-gift">🎁 Gift</button>
+      <button class="wood-btn" id="btn-water-all">💧 Water</button>
+      <button class="wood-btn harvest" id="btn-harvest-all">🌾 Harvest</button>
       <button class="wood-btn" id="btn-orders">🚚 Truck <span class="badge hidden" id="order-badge">0</span></button>
       <button class="wood-btn" id="btn-online">🛵 Online <span class="badge green hidden" id="online-badge">!</span></button>
-      <button class="wood-btn" id="btn-craft">🥖 Craft</button>
-      <button class="wood-btn" id="btn-barn">🧺 Barn</button>
+      <button class="wood-btn vip" id="btn-vip">👑 VIP <span class="badge gold hidden" id="vip-badge">!</span></button>
+      <button class="wood-btn" id="btn-machines">⚙️ Craft</button>
       <button class="wood-btn" id="btn-shop">🛒 Shop</button>
-      <button class="wood-btn icon" id="btn-save" title="Save Farm">💾</button>
+      <button class="wood-btn icon" id="btn-save" title="Save">💾</button>
       <button class="wood-btn icon" id="btn-mute" title="Audio">🔊</button>
     </div>
   </header>
 
-  <!-- SLIDE-OUT PANEL -->
   <aside class="panel hidden" id="side-panel">
     <div class="panel-head">
-      <span id="panel-title">Village Orders</span>
+      <span id="panel-title">Barn</span>
       <button class="close-btn" id="panel-close">✕</button>
     </div>
     <div class="panel-body" id="panel-body"></div>
   </aside>
 
-  <!-- BOTTOM SEED DOCK -->
   <footer class="bottom-hud">
-    <div class="tip-pill" id="tip-pill">Harvest Wheat &amp; send Truck/Online Bike orders to level up &amp; unlock new crops, machines &amp; animals!</div>
+    <div class="tip-pill" id="tip-pill">Click soil to plant · Click 3D Barn, Shop, Machines &amp; Vehicles directly!</div>
     <div class="seed-dock" id="seed-dock"></div>
   </footer>
 

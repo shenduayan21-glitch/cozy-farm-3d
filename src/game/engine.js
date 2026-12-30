@@ -2,25 +2,40 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   SAVE_KEY,
+  MAX_PLAYER_LEVEL,
+  TRUCK_RETURN_SEC,
+  TRUCK_SLOT_REFRESH_SEC,
+  BIKE_INTERVAL_SEC,
+  VIP_UNLOCK_LEVEL,
+  VIP_INTERVAL_SEC,
   CROPS,
+  TREES,
   ANIMALS,
   MACHINES,
   GOODS,
+  MATERIALS,
   ZONES,
   GRID_COLS,
   GRID_ROWS,
   PLOT_SIZE,
-  plotToWorld,
-  getZoneForPlot,
+  barnCapacityForLevel,
+  barnUpgradeCost,
+  xpForLevel,
+  getAnimalCap,
+  getUnlocksAtLevel,
+  rollRandomMaterial,
   generateTruckOrder,
   generateOnlineOrder,
-  xpForLevel,
-  getUnlocksAtLevel,
+  generateVipOrder,
+  plotToWorld,
+  getZoneForPlot,
+  formatTimer,
 } from './constants.js';
+import { makeSoilTexture } from './textures.js';
 import {
   buildCozyWorld,
   buildMachineMesh,
-  makeSoilTexture,
+  buildFruitTreeMesh,
   spawnCropModel,
   spawnAnimalModel,
 } from './world.js';
@@ -36,46 +51,51 @@ export class CozyFarmEngine {
     this.elapsed = 0;
     this.lastFrame = performance.now();
     this.saveTimer = 0;
-    this.smokeTimer = 0;
-    this.dustTimer = 0;
+    this.uiTickTimer = 0;
     this.pointerDown = false;
     this.pointerMoved = false;
     this.downPos = { x: 0, y: 0 };
 
-    // Animated delivery truck state
-    this.truckAnim = { phase: 'parked', x: 6.2, pendingOrder: null, waitTimer: 0 };
-    // Animated Online Order delivery boy on bike state
-    this.bikeAnim = { phase: 'waiting_spawn', x: -42, timer: 2.5 };
+    // Live vehicle animations
+    this.truckAnim = { phase: 'parked', x: 6.4, timer: 0, pendingOrder: null };
+    this.bikeAnim = { phase: 'waiting', x: -56, timer: 6 }; // First rider arrives quickly, then every 2 min!
+    this.vipAnim = { phase: 'locked', x: -56, timer: 0 };
 
-    // Clean Level-1 Progression State (Everything locked until its level!)
+    // State v3 (matches every user GDD rule!)
     this.state = {
-      coins: 180,
+      coins: 220,
       xp: 0,
       level: 1,
-      wateringLevel: 1,
-      unlockedZones: [0], // Only Front Field (9 plots) at Lv 1!
-      inventory: {
-        wheat: 2, corn: 0, carrot: 0, tomato: 0, pumpkin: 0,
-        bread: 0, juice: 0, egg: 0, milk: 0, cheese: 0, wool: 0, truffle: 0,
-      },
+      barnLevel: 1, // Independent Barn Level: Lv 1 = 30, +20 each, max 200!
+      unlockedZones: [0],
+      inventory: { wheat: 4, corn: 0, carrot: 0, tomato: 0, potato: 0, chili: 0, pumpkin: 0, sugarcane: 0, saffron: 0, apple: 0, banana: 0, grapes: 0, berries: 0, egg: 0, milk: 0, wool: 0, truffle: 0, chicken_feed: 0, cow_feed: 0, sheep_feed: 0, pig_feed: 0, bread: 0, muffin: 0, pie: 0, butter: 0, cheese: 0, cloth: 0, sweater: 0, apple_juice: 0, grape_wine: 0, berry_wine: 0, nail: 0, log: 0, blueprint: 0 },
       plots: [],
-      animals: { chicken: 0, cow: 0, sheep: 0, pig: 0 }, // Chicken unlocks Lv 10!
-      animalTimers: { chicken: 0, cow: 0, sheep: 0, pig: 0 },
-      animalReady: { chicken: 0, cow: 0, sheep: 0, pig: 0 },
-      machines: {}, // { bakery: { owned:true, busy:false, progress:0, ready:0 }, ... }
-      orders: [],
+      trees: {}, // { apple: { owned:true, progress:0 } }
+      animals: { chicken: 0, cow: 0, sheep: 0, pig: 0 },
+      animalState: {
+        chicken: { fed: false, progress: 0, ready: 0 },
+        cow: { fed: false, progress: 0, ready: 0 },
+        sheep: { fed: false, progress: 0, ready: 0 },
+        pig: { fed: false, progress: 0, ready: 0 },
+      },
+      machines: {}, // { bakery: { owned:true, busy:null, progress:0, ready:{} } }
+      // 3 Truck Order slots (each can be { order } or { refreshIn: seconds })
+      truckSlots: [],
       onlineOrder: null,
+      vipOrder: null,
+      vipCooldown: VIP_INTERVAL_SEC,
+      bikeCooldown: BIKE_INTERVAL_SEC,
       giftReady: true,
-      stats: { harvested: 0, truckDone: 0, bikeDone: 0 },
     };
 
-    // Scene registries
     this.plotMeshes = new Map();
     this.cropMeshes = new Map();
     this.plotBadges = new Map();
     this.lockedOverlays = new Map();
     this.machineMeshes = new Map();
     this.machineBadges = new Map();
+    this.treeMeshes = new Map();
+    this.treeBadges = new Map();
     this.animalAgents = [];
     this.animalBubbles = new Map();
     this.particles = [];
@@ -93,20 +113,54 @@ export class CozyFarmEngine {
     this._loadState();
     this._initPlots();
     this._initLockedSigns();
-    this._initDeliveryBadges();
+    this._initVehicleBadges();
     this._syncAnimals();
     this._syncMachines();
+    this._syncTrees();
     this._initInteraction();
 
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this.cb.onUpdate?.(this.state, this.getExtras());
     this._loop = this._loop.bind(this);
     requestAnimationFrame(this._loop);
   }
 
-  _getUIExtras() {
+  // ---------- SINGLE BARN STORAGE HELPERS ----------
+  getBarnUsed() {
+    let total = 0;
+    for (const v of Object.values(this.state.inventory)) total += Math.max(0, v || 0);
+    return total;
+  }
+
+  getBarnCap() {
+    return barnCapacityForLevel(this.state.barnLevel);
+  }
+
+  canFitInBarn(qty = 1) {
+    return this.getBarnUsed() + qty <= this.getBarnCap();
+  }
+
+  addToBarn(itemId, qty = 1, allowOverflow = false) {
+    if (!allowOverflow && !this.canFitInBarn(qty)) {
+      audio.playError();
+      this.cb.onToast?.(`Barn Full (${this.getBarnUsed()}/${this.getBarnCap()})! Upgrade Barn or sell items.`, 'error');
+      return false;
+    }
+    this.state.inventory[itemId] = (this.state.inventory[itemId] || 0) + qty;
+    return true;
+  }
+
+  getExtras() {
     return {
+      barnUsed: this.getBarnUsed(),
+      barnCap: this.getBarnCap(),
+      barnUpgradeCost: barnUpgradeCost(this.state.barnLevel),
       truckBusy: this.truckAnim.phase !== 'parked',
+      truckReturnIn: Math.ceil(this.truckAnim.timer),
       bikeHere: this.bikeAnim.phase === 'parked',
+      bikeNextIn: Math.ceil(this.bikeAnim.timer),
+      vipUnlocked: this.state.level >= VIP_UNLOCK_LEVEL,
+      vipHere: this.vipAnim.phase === 'parked',
+      vipNextIn: Math.ceil(this.vipAnim.timer),
     };
   }
 
@@ -121,40 +175,37 @@ export class CozyFarmEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xd6ecfa, 0.0085);
-
-    this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 240);
-    // Framed so the front country delivery road, truck & bike sit cleanly above the bottom seed dock!
-    this.camera.position.set(19, 25, 37);
+    this.scene.fog = new THREE.FogExp2(0xd8edf8, 0.0068);
+    this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 290);
+    this.camera.position.set(22, 27, 42);
   }
 
   _initSkyAndLights() {
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(140, 24, 14),
+      new THREE.SphereGeometry(180, 24, 14),
       new THREE.ShaderMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        uniforms: { top: { value: new THREE.Color(0x4ea3e3) }, hor: { value: new THREE.Color(0xe6f4fb) } },
+        side: THREE.BackSide, depthWrite: false,
+        uniforms: { top: { value: new THREE.Color(0x4098df) }, hor: { value: new THREE.Color(0xe6f4fb) } },
         vertexShader: `varying vec3 vD; void main(){ vD=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
         fragmentShader: `uniform vec3 top,hor; varying vec3 vD; void main(){ float h=clamp(vD.y,0.,1.); gl_FragColor=vec4(mix(hor,top,pow(h,0.55)),1.); }`,
       })
     );
     this.scene.add(sky);
-    this.scene.add(new THREE.HemisphereLight(0xdff3ff, 0x6f994a, 0.96));
+    this.scene.add(new THREE.HemisphereLight(0xdff3ff, 0x628f42, 0.96));
 
-    const sun = new THREE.DirectionalLight(0xfff4d6, 2.15);
-    sun.position.set(22, 34, 18);
+    const sun = new THREE.DirectionalLight(0xfff4d6, 2.2);
+    sun.position.set(28, 42, 22);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    const d = 30;
+    const d = 38;
     sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
     sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
-    sun.shadow.camera.near = 5; sun.shadow.camera.far = 92;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.camera.near = 6; sun.shadow.camera.far = 115;
+    sun.shadow.bias = -0.00045;
     this.scene.add(sun);
 
     this.hoverRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.18, 1.38, 4),
+      new THREE.RingGeometry(1.08, 1.28, 4),
       new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
     );
     this.hoverRing.rotation.x = -Math.PI / 2;
@@ -168,28 +219,28 @@ export class CozyFarmEngine {
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.target.set(0, 0.2, 4.2);
-    this.controls.minDistance = 10;
-    this.controls.maxDistance = 62;
+    this.controls.target.set(0, 0.2, 2.8);
+    this.controls.minDistance = 11;
+    this.controls.maxDistance = 74;
     this.controls.maxPolarAngle = Math.PI * 0.44;
-    this.controls.minPolarAngle = Math.PI * 0.16;
+    this.controls.minPolarAngle = Math.PI * 0.14;
     this.controls.update();
   }
 
-  _initDeliveryBadges() {
-    // 3D floating Truck Orders sign above the Order Board / Truck
-    this.truckBadge = document.createElement('button');
-    this.truckBadge.className = 'world-badge truck-badge';
-    this.truckBadge.innerHTML = '🚚 Orders';
-    this.truckBadge.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onOpenTab?.('orders'); });
-    this.overlaysEl.appendChild(this.truckBadge);
-
-    // 3D floating Online Delivery Bike bubble when rider arrives!
-    this.bikeBadge = document.createElement('button');
-    this.bikeBadge.className = 'world-badge bike-badge hidden';
-    this.bikeBadge.innerHTML = '🛵 Online!';
-    this.bikeBadge.addEventListener('click', (e) => { e.stopPropagation(); this.cb.onOpenTab?.('online'); });
-    this.overlaysEl.appendChild(this.bikeBadge);
+  _initVehicleBadges() {
+    const mk = (cls, html, onClick) => {
+      const el = document.createElement('button');
+      el.className = `world-badge ${cls}`;
+      el.innerHTML = html;
+      el.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+      this.overlaysEl.appendChild(el);
+      return el;
+    };
+    this.barnBadge = mk('barn-badge', '🏚️ Barn', () => this.cb.onOpenTab?.('barn'));
+    this.shopBadge = mk('shop-badge', '🛒 Shop', () => this.cb.onOpenTab?.('shop'));
+    this.truckBadge = mk('truck-badge', '🚚 Orders', () => this.cb.onOpenTab?.('orders'));
+    this.bikeBadge = mk('bike-badge hidden', '🛵 Online', () => this.cb.onOpenTab?.('online'));
+    this.vipBadge = mk('vip-badge hidden', '👑 VIP', () => this.cb.onOpenTab?.('vip'));
   }
 
   _initPlots() {
@@ -226,7 +277,7 @@ export class CozyFarmEngine {
         });
         const soil = new THREE.Mesh(new THREE.PlaneGeometry(PLOT_SIZE - 0.18, PLOT_SIZE - 0.18), soilMat);
         soil.rotation.x = -Math.PI / 2; soil.position.y = 0.175; soil.receiveShadow = true;
-        soil.userData = { kind: 'plot', gx, gz, zoneId: zone.id };
+        soil.userData = { interact: { kind: 'plot', gx, gz, zoneId: zone.id } };
         bed.add(soil);
         this.pickables.push(soil);
 
@@ -254,11 +305,9 @@ export class CozyFarmEngine {
   _refreshLockSigns() {
     for (const [, sign] of this.lockedOverlays.entries()) {
       const z = sign.zone;
-      const lvlOk = this.state.level >= z.unlockLevel;
-      sign.el.innerHTML = lvlOk
-        ? `🔓 ${z.name}<br><span>$${z.cost}</span>`
-        : `🔒 Lv ${z.unlockLevel} · ${z.name}<br><span>$${z.cost}</span>`;
-      sign.el.classList.toggle('lvl-locked', !lvlOk);
+      const ok = this.state.level >= z.unlockLevel;
+      sign.el.innerHTML = ok ? `🔓 ${z.name}<br><span>$${z.cost}</span>` : `🔒 Lv ${z.unlockLevel} · ${z.name}<br><span>$${z.cost}</span>`;
+      sign.el.classList.toggle('lvl-locked', !ok);
     }
   }
 
@@ -267,7 +316,6 @@ export class CozyFarmEngine {
     const existing = this.cropMeshes.get(key);
     if (existing) { this.plotsGroup.remove(existing); this.cropMeshes.delete(key); }
     if (!pData.crop) return;
-
     const stage = Math.max(1, Math.min(4, pData.stage || 1));
     spawnCropModel(pData.crop, stage).then((mesh) => {
       if (!pData.crop || Math.max(1, Math.min(4, pData.stage || 1)) !== stage) return;
@@ -299,10 +347,13 @@ export class CozyFarmEngine {
       const p = def.pasture;
       if (count > 0 && !this.animalBubbles.has(type)) {
         const el = document.createElement('button');
-        el.className = 'world-badge produce-badge hidden';
-        el.addEventListener('click', (e) => { e.stopPropagation(); this.collectAnimal(type); });
+        el.className = 'world-badge produce-badge';
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.handleAnimalClick(type);
+        });
         this.overlaysEl.appendChild(el);
-        this.animalBubbles.set(type, { el, pos: new THREE.Vector3(p.x, 2.35, p.z) });
+        this.animalBubbles.set(type, { el, pos: new THREE.Vector3(p.x, 2.5, p.z) });
       }
       for (let i = 0; i < count; i++) {
         const ax = p.x + (Math.random() - 0.5) * (p.w - 2.0);
@@ -311,10 +362,8 @@ export class CozyFarmEngine {
         this.animalAgents.push(agent);
         spawnAnimalModel(type).then((mesh) => {
           if (!this.animalAgents.includes(agent)) return;
-          mesh.position.set(ax, 0.02, az);
-          mesh.rotation.y = Math.random() * Math.PI * 2;
-          this.scene.add(mesh);
-          agent.mesh = mesh;
+          mesh.position.set(ax, 0.02, az); mesh.rotation.y = Math.random() * Math.PI * 2;
+          this.scene.add(mesh); agent.mesh = mesh;
         });
       }
     }
@@ -324,16 +373,38 @@ export class CozyFarmEngine {
     for (const [id, def] of Object.entries(MACHINES)) {
       const ms = this.state.machines[id];
       if (ms?.owned && !this.machineMeshes.has(id)) {
-        const mesh = buildMachineMesh(id);
+        const mesh = buildMachineMesh(id, this.world.textures.brickTex, this.world.textures.roofTex);
         mesh.position.set(def.pos.x, 0, def.pos.z);
         this.scene.add(mesh);
         this.machineMeshes.set(id, mesh);
 
         const el = document.createElement('button');
-        el.className = 'world-badge produce-badge hidden';
-        el.addEventListener('click', (e) => { e.stopPropagation(); this.collectMachine(id); });
+        el.className = 'world-badge machine-badge';
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const hasReady = Object.values(ms.ready || {}).some((q) => q > 0);
+          if (hasReady) this.collectAllFromMachine(id);
+          else this.cb.onOpenMachine?.(id);
+        });
         this.overlaysEl.appendChild(el);
-        this.machineBadges.set(id, { el, pos: new THREE.Vector3(def.pos.x, 3.1, def.pos.z) });
+        this.machineBadges.set(id, { el, pos: new THREE.Vector3(def.pos.x, 3.25, def.pos.z) });
+      }
+    }
+  }
+
+  _syncTrees() {
+    for (const [id, def] of Object.entries(TREES)) {
+      if (this.state.trees[id]?.owned && !this.treeMeshes.has(id)) {
+        const mesh = buildFruitTreeMesh(def);
+        mesh.position.set(def.pos.x, 0, def.pos.z);
+        this.scene.add(mesh);
+        this.treeMeshes.set(id, mesh);
+
+        const el = document.createElement('button');
+        el.className = 'world-badge produce-badge hidden';
+        el.addEventListener('click', (e) => { e.stopPropagation(); this.harvestTree(id); });
+        this.overlaysEl.appendChild(el);
+        this.treeBadges.set(id, { el, pos: new THREE.Vector3(def.pos.x, 4.1, def.pos.z) });
       }
     }
   }
@@ -346,29 +417,33 @@ export class CozyFarmEngine {
       this.pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
       this.pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
     };
-    const getHit = () => {
+
+    const getInteractHit = () => {
       this.raycaster.setFromCamera(this.pointer, this.camera);
-      const h = this.raycaster.intersectObjects(this.pickables, false);
-      return h.length ? h[0].object.userData : null;
+      const hits = this.raycaster.intersectObjects(this.scene.children, true);
+      for (const h of hits) {
+        if (h.object.userData?.interact) return h.object.userData.interact;
+      }
+      return null;
     };
 
     this.canvas.addEventListener('pointermove', (e) => {
       updatePtr(e);
       if (this.pointerDown && Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y) > 8) this.pointerMoved = true;
-      const hit = getHit();
-      if (hit && this.state.unlockedZones.includes(hit.zoneId)) {
+      const hit = getInteractHit();
+      if (hit && hit.kind === 'plot' && this.state.unlockedZones.includes(hit.zoneId)) {
         const pos = plotToWorld(hit.gx, hit.gz);
         this.hoverRing.position.set(pos.x, 0.24, pos.z);
         this.hoverRing.visible = true;
       } else this.hoverRing.visible = false;
+      this.canvas.style.cursor = hit ? 'pointer' : 'grab';
     });
 
     this.canvas.addEventListener('pointerdown', (e) => {
       audio.unlock();
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       updatePtr(e);
-      this.pointerDown = true;
-      this.pointerMoved = false;
+      this.pointerDown = true; this.pointerMoved = false;
       this.downPos = { x: e.clientX, y: e.clientY };
     });
 
@@ -376,8 +451,8 @@ export class CozyFarmEngine {
       if (!this.pointerDown) return;
       if (!this.pointerMoved) {
         updatePtr(e);
-        const hit = getHit();
-        if (hit) this._interactPlot(hit.gx, hit.gz);
+        const hit = getInteractHit();
+        if (hit) this._handle3DClick(hit);
       }
       this.pointerDown = false;
     });
@@ -389,6 +464,19 @@ export class CozyFarmEngine {
     });
   }
 
+  _handle3DClick(hit) {
+    audio.playClick();
+    if (hit.kind === 'plot') this._interactPlot(hit.gx, hit.gz);
+    else if (hit.kind === 'barn') this.cb.onOpenTab?.('barn');
+    else if (hit.kind === 'shop') this.cb.onOpenTab?.('shop');
+    else if (hit.kind === 'truck') this.cb.onOpenTab?.('orders');
+    else if (hit.kind === 'bike' && this.bikeAnim.phase === 'parked') this.cb.onOpenTab?.('online');
+    else if (hit.kind === 'vip' && this.vipAnim.phase === 'parked') this.cb.onOpenTab?.('vip');
+    else if (hit.kind === 'machine') this.cb.onOpenMachine?.(hit.id);
+    else if (hit.kind === 'tree') this.harvestTree(hit.id);
+  }
+
+  // ---------- PLOTS (CROPS) ----------
   _interactPlot(gx, gz) {
     const zone = getZoneForPlot(gx, gz);
     if (!this.state.unlockedZones.includes(zone.id)) { this.unlockZone(zone.id); return; }
@@ -398,46 +486,33 @@ export class CozyFarmEngine {
 
     if (pData.crop && pData.progress >= 1) { this._harvestPlot(pData, pos); return; }
     if (pData.crop && !pData.watered) {
-      pData.watered = true;
-      this._updatePlotSoilVisual(pData);
+      pData.watered = true; this._updatePlotSoilVisual(pData);
       audio.playWater();
-      this._spawnParticles(pos.x, 0.55, pos.z, 0x38bdf8, 8);
+      this._spawnParticles(pos.x, 0.5, pos.z, 0x38bdf8, 8);
       this._spawnFloat(pos.x, 1.5, pos.z, '💧 Watered!', '#7dd3fc');
-      this.cb.onUpdate?.(this.state, this._getUIExtras());
       return;
     }
     if (!pData.crop) {
       const def = CROPS[this.selectedSeed];
       if (!def) return;
-      if (this.state.level < def.unlockLevel) {
-        audio.playError();
-        this.cb.onToast?.(`🔒 ${def.name} unlocks at Level ${def.unlockLevel}!`, 'error');
-        return;
-      }
-      if (this.state.coins < def.seedCost) {
-        audio.playError();
-        this.cb.onToast?.(`Need $${def.seedCost} for ${def.name}`, 'error');
-        return;
-      }
+      if (this.state.level < def.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 ${def.name} unlocks at Lv ${def.unlockLevel}`, 'error'); return; }
+      if (this.state.coins < def.seedCost) { audio.playError(); this.cb.onToast?.(`Need $${def.seedCost}`, 'error'); return; }
       this.state.coins -= def.seedCost;
-      pData.crop = def.id; pData.progress = 0; pData.stage = 1;
-      pData.watered = this.state.wateringLevel >= 3;
-      this._updatePlotSoilVisual(pData);
-      this._renderCropStage(pData);
+      pData.crop = def.id; pData.progress = 0; pData.stage = 1; pData.watered = false;
+      this._updatePlotSoilVisual(pData); this._renderCropStage(pData);
       audio.playPlant();
-      this._spawnParticles(pos.x, 0.4, pos.z, 0xb08454, 6);
       this._spawnFloat(pos.x, 1.4, pos.z, `-$${def.seedCost}`, '#fef08a');
-      this.cb.onUpdate?.(this.state, this._getUIExtras());
+      this.cb.onUpdate?.(this.state, this.getExtras());
     } else {
-      this._spawnFloat(pos.x, 1.5, pos.z, `${Math.round(pData.progress * 100)}%`, '#e2e8f0');
+      const rem = (1 - pData.progress) * CROPS[pData.crop].growTime;
+      this._spawnFloat(pos.x, 1.5, pos.z, `${formatTimer(rem)}`, '#f8fafc');
     }
   }
 
   _harvestPlot(pData, pos) {
     const def = CROPS[pData.crop];
     if (!def) return;
-    this.state.inventory[def.id] = (this.state.inventory[def.id] || 0) + 1;
-    this.state.stats.harvested += 1;
+    if (!this.addToBarn(def.id, 1)) return;
     this._addXP(def.xp);
 
     const key = `${pData.gx},${pData.gz}`;
@@ -445,276 +520,339 @@ export class CozyFarmEngine {
     if (prev) { this.plotsGroup.remove(prev); this.cropMeshes.delete(key); }
     pData.crop = null; pData.progress = 0; pData.stage = 0; pData.watered = false;
     this._updatePlotSoilVisual(pData);
-
     audio.playHarvest();
     this._spawnParticles(pos.x, 0.9, pos.z, 0xfacc15, 10);
-    this._spawnFloat(pos.x, 1.9, pos.z, `+1 ${def.emoji} +${def.xp}XP`, '#fde047');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this._spawnFloat(pos.x, 1.8, pos.z, `+1 ${def.emoji} +${def.xp}XP`, '#fde047');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
   waterAll() {
     let n = 0;
     for (const p of this.state.plots) {
-      if (p.crop && !p.watered && p.progress < 1) {
-        p.watered = true;
-        this._updatePlotSoilVisual(p);
-        const pos = plotToWorld(p.gx, p.gz);
-        this._spawnParticles(pos.x, 0.55, pos.z, 0x38bdf8, 4);
-        n++;
-      }
+      if (p.crop && !p.watered && p.progress < 1) { p.watered = true; this._updatePlotSoilVisual(p); n++; }
     }
     if (n > 0) { audio.playWater(); this.cb.onToast?.(`Watered ${n} plot${n > 1 ? 's' : ''}! 💧`, 'success'); }
-    else this.cb.onToast?.('All planted crops are already watered!', 'info');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    else this.cb.onToast?.('All planted crops are already watered.', 'info');
   }
 
   harvestAll() {
     let n = 0;
     for (const p of this.state.plots) {
-      if (p.crop && p.progress >= 1) { this._harvestPlot(p, plotToWorld(p.gx, p.gz)); n++; }
-    }
-    if (n === 0) this.cb.onToast?.('No crops ready yet!', 'info');
-  }
-
-  // ---------- HAY DAY TRUCK ORDERS ----------
-  deliverTruckOrder(orderId) {
-    if (this.truckAnim.phase !== 'parked') {
-      audio.playError();
-      this.cb.onToast?.('Truck is out delivering! Wait a moment 🚚', 'error');
-      return;
-    }
-    const idx = this.state.orders.findIndex((o) => o.id === orderId);
-    if (idx === -1) return;
-    const order = this.state.orders[idx];
-    for (const [k, q] of Object.entries(order.needs)) {
-      if ((this.state.inventory[k] || 0) < q) {
-        audio.playError();
-        this.cb.onToast?.(`Missing ${GOODS[k]?.name || k}!`, 'error');
-        return;
+      if (p.crop && p.progress >= 1) {
+        if (!this.canFitInBarn(1)) { this.cb.onToast?.(`Barn Full (${this.getBarnUsed()}/${this.getBarnCap()})!`, 'error'); break; }
+        this._harvestPlot(p, plotToWorld(p.gx, p.gz)); n++;
       }
     }
-    for (const [k, q] of Object.entries(order.needs)) this.state.inventory[k] -= q;
-    this.state.orders[idx] = generateTruckOrder(this.state.level);
-
-    // Load wooden crates onto the pickup truck & send it down the road!
-    this.truckAnim.phase = 'leaving';
-    this.truckAnim.pendingOrder = order;
-    if (this.world.truck?.userData.cargo) this.world.truck.userData.cargo.visible = true;
-    audio.playTruckHonk();
-    this._spawnFloat(this.world.truck.position.x, 2.8, 17.0, '🚚 Delivering Order!', '#fef08a');
-    this.cb.onToast?.(`🚚 Truck left with ${order.title}!`, 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    if (n === 0) this.cb.onToast?.('No crops ready yet.', 'info');
   }
 
-  // ---------- ONLINE ORDER — DELIVERY BOY ON BIKE ----------
-  deliverOnlineOrder() {
-    const order = this.state.onlineOrder;
-    if (!order || this.bikeAnim.phase !== 'parked') {
-      audio.playError();
-      this.cb.onToast?.('No delivery rider waiting right now!', 'error');
+  // ---------- FRUIT TREES ----------
+  buyTree(id) {
+    const def = TREES[id];
+    if (!def) return;
+    if (this.state.level < def.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 ${def.name} unlocks at Lv ${def.unlockLevel}`, 'error'); return; }
+    if (this.state.trees[id]?.owned) return;
+    if (this.state.coins < def.cost) { audio.playError(); this.cb.onToast?.(`Need $${def.cost}`, 'error'); return; }
+    this.state.coins -= def.cost;
+    this.state.trees[id] = { owned: true, progress: 0.9 }; // Almost ripe on purchase for fast delight!
+    audio.playLevelUp();
+    this._syncTrees();
+    this.cb.onToast?.(`Planted ${def.emoji} ${def.name}!`, 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
+  harvestTree(id) {
+    const def = TREES[id];
+    const ts = this.state.trees[id];
+    if (!def || !ts?.owned) return;
+    if (ts.progress < 1) {
+      this._spawnFloat(def.pos.x, 3.8, def.pos.z, formatTimer((1 - ts.progress) * def.growTime), '#f8fafc');
       return;
     }
-    for (const [k, q] of Object.entries(order.needs)) {
-      if ((this.state.inventory[k] || 0) < q) {
-        audio.playError();
-        this.cb.onToast?.(`Need ${q}× ${GOODS[k]?.name || k}!`, 'error');
-        return;
-      }
-    }
-    for (const [k, q] of Object.entries(order.needs)) this.state.inventory[k] -= q;
-    this.state.coins += order.reward;
-    this.state.stats.bikeDone += 1;
-    this._addXP(order.xp);
-    audio.playBikeBell();
-    audio.playCoin();
-    this._spawnFloat(this.world.bike.position.x, 3.0, 18.8, `+$${order.reward} Online!`, '#4ade80');
-    this.cb.onToast?.(`🛵 ${order.customer}'s order sent! +$${order.reward} · +${order.xp}XP`, 'success');
-
-    this.state.onlineOrder = null;
-    this.bikeAnim.phase = 'leaving';
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    if (!this.addToBarn(def.produce, 1)) return;
+    ts.progress = 0;
+    this._addXP(def.xp);
+    audio.playHarvest();
+    this._spawnParticles(def.pos.x, 2.5, def.pos.z, 0xfde047, 8);
+    this._spawnFloat(def.pos.x, 3.8, def.pos.z, `+1 ${def.emoji} +${def.xp}XP`, '#fde047');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
-  // ---------- ANIMALS, MACHINES, LAND & UPGRADES ----------
+  // ---------- FEED-FIRST ANIMALS ----------
+  handleAnimalClick(type) {
+    const as = this.state.animalState[type];
+    if (as.ready > 0) this.collectAnimal(type);
+    else if (!as.fed) this.feedAnimal(type);
+    else this._spawnFloat(ANIMALS[type].pasture.x, 2.5, ANIMALS[type].pasture.z, formatTimer((1 - as.progress) * ANIMALS[type].produceTime), '#f8fafc');
+  }
+
+  feedAnimal(type) {
+    const def = ANIMALS[type];
+    const count = this.state.animals[type] || 0;
+    const as = this.state.animalState[type];
+    if (!def || count <= 0 || as.fed || as.ready > 0) return;
+    const feedHave = this.state.inventory[def.feed] || 0;
+    if (feedHave < count) {
+      audio.playError();
+      this.cb.onToast?.(`Need ${count}× ${GOODS[def.feed].name} from Feed Mill!`, 'error');
+      this.cb.onOpenMachine?.('feed_mill');
+      return;
+    }
+    this.state.inventory[def.feed] -= count;
+    as.fed = true; as.progress = 0;
+    audio.playAnimal();
+    this._spawnFloat(def.pasture.x, 2.5, def.pasture.z, `Fed! (${formatTimer(def.produceTime)})`, '#86efac');
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
   collectAnimal(type) {
     const def = ANIMALS[type];
-    const ready = this.state.animalReady[type] || 0;
-    if (!def || ready <= 0) return;
-    this.state.inventory[def.produce] = (this.state.inventory[def.produce] || 0) + ready;
-    this.state.animalReady[type] = 0;
-    this._addXP(def.xp * ready);
+    const as = this.state.animalState[type];
+    if (!def || as.ready <= 0) return;
+    if (!this.addToBarn(def.produce, as.ready)) return;
+    const got = as.ready;
+    as.ready = 0;
+    this._addXP(def.xp * got);
     audio.playAnimal();
     this._spawnParticles(def.pasture.x, 1.4, def.pasture.z, 0xfef08a, 10);
-    this._spawnFloat(def.pasture.x, 2.5, def.pasture.z, `+${ready} ${def.produceEmoji}`, '#fef08a');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this._spawnFloat(def.pasture.x, 2.6, def.pasture.z, `+${got} ${def.produceEmoji}`, '#fef08a');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
   buyAnimal(type) {
     const def = ANIMALS[type];
     if (!def) return;
-    if (this.state.level < def.unlockLevel) {
-      audio.playError();
-      this.cb.onToast?.(`🔒 ${def.name} unlocks at Level ${def.unlockLevel}!`, 'error');
-      return;
-    }
-    const count = this.state.animals[type] || 0;
-    if (count >= def.maxCount) { this.cb.onToast?.(`Pasture full (${def.maxCount})`, 'error'); return; }
+    if (this.state.level < def.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 ${def.name} unlocks at Lv ${def.unlockLevel}`, 'error'); return; }
+    const cap = getAnimalCap(type, this.state.level);
+    const cur = this.state.animals[type] || 0;
+    if (cur >= cap) { this.cb.onToast?.(`Max ${cap} ${def.name}s at Lv ${this.state.level}!`, 'error'); return; }
     if (this.state.coins < def.cost) { audio.playError(); this.cb.onToast?.(`Need $${def.cost}`, 'error'); return; }
     this.state.coins -= def.cost;
-    this.state.animals[type] = count + 1;
+    this.state.animals[type] = cur + 1;
     audio.playAnimal();
     this._syncAnimals();
-    this.cb.onToast?.(`Welcome ${def.emoji} ${def.name}!`, 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this.cb.onToast?.(`Bought ${def.emoji} ${def.name}! Feed it via Feed Mill.`, 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
+  // ---------- CLICKABLE 3D MACHINES ----------
   buyMachine(id) {
     const def = MACHINES[id];
     if (!def) return;
-    if (this.state.level < def.unlockLevel) {
-      audio.playError();
-      this.cb.onToast?.(`🔒 ${def.name} unlocks at Level ${def.unlockLevel}!`, 'error');
-      return;
-    }
+    if (this.state.level < def.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 ${def.name} unlocks at Lv ${def.unlockLevel}`, 'error'); return; }
     if (this.state.machines[id]?.owned) return;
     if (this.state.coins < def.buyCost) { audio.playError(); this.cb.onToast?.(`Need $${def.buyCost}`, 'error'); return; }
     this.state.coins -= def.buyCost;
-    this.state.machines[id] = { owned: true, busy: false, progress: 0, ready: 0 };
+    this.state.machines[id] = { owned: true, busy: null, progress: 0, ready: {} };
     audio.playLevelUp();
     this._syncMachines();
-    this._spawnParticles(def.pos.x, 1.5, def.pos.z, 0xfde047, 14);
-    this.cb.onToast?.(`Built ${def.emoji} ${def.name}!`, 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this._spawnParticles(def.pos.x, 1.6, def.pos.z, 0xfde047, 14);
+    this.cb.onToast?.(`Built ${def.emoji} ${def.name}! Click it anytime in 3D.`, 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
-  startCraft(id) {
-    const def = MACHINES[id];
-    const ms = this.state.machines[id];
+  startCraft(machineId, recipeId) {
+    const def = MACHINES[machineId];
+    const ms = this.state.machines[machineId];
     if (!def || !ms?.owned || ms.busy) return;
-    for (const [k, q] of Object.entries(def.input)) {
+    const rec = def.recipes.find((r) => r.id === recipeId);
+    if (!rec) return;
+    if (this.state.level < rec.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 Unlocks at Lv ${rec.unlockLevel}`, 'error'); return; }
+    for (const [k, q] of Object.entries(rec.input)) {
       if ((this.state.inventory[k] || 0) < q) {
         audio.playError();
         this.cb.onToast?.(`Need ${q}× ${GOODS[k]?.name || k}!`, 'error');
         return;
       }
     }
-    for (const [k, q] of Object.entries(def.input)) this.state.inventory[k] -= q;
-    ms.busy = true; ms.progress = 0;
+    for (const [k, q] of Object.entries(rec.input)) this.state.inventory[k] -= q;
+    ms.busy = rec.id; ms.progress = 0;
     audio.playCraft();
-    this.cb.onToast?.(`Crafting ${def.outputEmoji} ${def.outputName}…`, 'info');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this.cb.onToast?.(`${def.emoji} Started ${rec.emoji} ${rec.name} (${formatTimer(rec.time)})`, 'info');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
-  collectMachine(id) {
-    const def = MACHINES[id];
-    const ms = this.state.machines[id];
-    if (!def || !ms || ms.ready <= 0) return;
-    this.state.inventory[def.output] = (this.state.inventory[def.output] || 0) + ms.ready;
-    this._addXP(def.xp * ms.ready);
-    ms.ready = 0;
-    audio.playHarvest();
-    this._spawnFloat(def.pos.x, 3.2, def.pos.z, `+1 ${def.outputEmoji} ${def.outputName}`, '#fef08a');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+  collectAllFromMachine(machineId) {
+    const def = MACHINES[machineId];
+    const ms = this.state.machines[machineId];
+    if (!def || !ms) return;
+    let total = 0;
+    for (const [outId, q] of Object.entries(ms.ready || {})) {
+      if (q <= 0) continue;
+      if (!this.addToBarn(outId, q)) break;
+      const rec = def.recipes.find((r) => r.output === outId);
+      if (rec) this._addXP(rec.xp * q);
+      ms.ready[outId] = 0;
+      total += q;
+    }
+    if (total > 0) {
+      audio.playHarvest();
+      this._spawnFloat(def.pos.x, 3.2, def.pos.z, `+${total} Collected!`, '#fef08a');
+      this.cb.onUpdate?.(this.state, this.getExtras());
+    }
   }
 
-  upgradeWatering() {
-    if (this.state.wateringLevel >= 3) return;
-    const reqLvl = this.state.wateringLevel === 1 ? 4 : 11;
-    const cost = this.state.wateringLevel === 1 ? 260 : 580;
-    if (this.state.level < reqLvl) { audio.playError(); this.cb.onToast?.(`🔒 Unlocks at Level ${reqLvl}!`, 'error'); return; }
-    if (this.state.coins < cost) { audio.playError(); this.cb.onToast?.(`Need $${cost}`, 'error'); return; }
-    this.state.coins -= cost;
-    this.state.wateringLevel += 1;
-    audio.playLevelUp();
-    this.cb.onToast?.(this.state.wateringLevel === 2 ? '💧 Faster Growth (1.6×) Unlocked!' : '💧 Auto-Water New Seeds Unlocked!', 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
-  }
-
-  unlockZone(zoneId) {
-    if (this.state.unlockedZones.includes(zoneId)) return;
-    const z = ZONES.find((item) => item.id === zoneId);
-    if (!z) return;
-    if (this.state.level < z.unlockLevel) {
+  // ---------- INDEPENDENT BARN UPGRADE ----------
+  upgradeBarn() {
+    const cost = barnUpgradeCost(this.state.barnLevel);
+    if (!cost) { this.cb.onToast?.('Barn is already MAX (200 space)!', 'info'); return; }
+    if ((this.state.inventory.nail || 0) < cost.nail ||
+        (this.state.inventory.log || 0) < cost.log ||
+        (this.state.inventory.blueprint || 0) < cost.blueprint ||
+        this.state.coins < cost.coins) {
       audio.playError();
-      this.cb.onToast?.(`🔒 ${z.name} unlocks at Level ${z.unlockLevel}!`, 'error');
+      this.cb.onToast?.('Missing Barn upgrade materials or coins!', 'error');
       return;
     }
+    this.state.inventory.nail -= cost.nail;
+    this.state.inventory.log -= cost.log;
+    this.state.inventory.blueprint -= cost.blueprint;
+    this.state.coins -= cost.coins;
+    this.state.barnLevel += 1;
+    audio.playLevelUp();
+    this._spawnParticles(-1.5, 4.5, -16, 0xfde047, 16);
+    this.cb.onToast?.(`🏚️ Barn Lv ${this.state.barnLevel}! Capacity: ${this.getBarnCap()} space`, 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
+  // ---------- TRUCK (3 SLOTS, 2m REFRESH, 10s RETURN) ----------
+  deliverTruckSlot(slotIdx) {
+    if (this.truckAnim.phase !== 'parked') { audio.playError(); this.cb.onToast?.('Truck is out delivering (10s)!', 'error'); return; }
+    const slot = this.state.truckSlots[slotIdx];
+    if (!slot?.order) return;
+    for (const [k, q] of Object.entries(slot.order.needs)) {
+      if ((this.state.inventory[k] || 0) < q) { audio.playError(); this.cb.onToast?.(`Need ${q}× ${GOODS[k]?.name || k}!`, 'error'); return; }
+    }
+    for (const [k, q] of Object.entries(slot.order.needs)) this.state.inventory[k] -= q;
+    this.truckAnim.pendingOrder = slot.order;
+    this.truckAnim.phase = 'leaving';
+    this.truckAnim.timer = TRUCK_RETURN_SEC;
+    if (this.world.truck.userData.cargo) this.world.truck.userData.cargo.visible = true;
+    // Slot refreshes after 2 minutes!
+    this.state.truckSlots[slotIdx] = { order: null, refreshIn: TRUCK_SLOT_REFRESH_SEC };
+    audio.playTruckHonk();
+    this.cb.onToast?.(`🚚 Truck dispatched! Returns in 10s · Slot refreshes in 2m`, 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
+  // ---------- ONLINE BIKE (EVERY 2 MIN) ----------
+  deliverOnlineOrder() {
+    const ord = this.state.onlineOrder;
+    if (!ord || this.bikeAnim.phase !== 'parked') return;
+    for (const [k, q] of Object.entries(ord.needs)) {
+      if ((this.state.inventory[k] || 0) < q) { audio.playError(); this.cb.onToast?.(`Need ${q}× ${GOODS[k]?.name || k}!`, 'error'); return; }
+    }
+    for (const [k, q] of Object.entries(ord.needs)) this.state.inventory[k] -= q;
+    this.state.coins += ord.reward;
+    this._addXP(ord.xp);
+    audio.playBikeBell(); audio.playCoin();
+    this._spawnFloat(this.world.bike.position.x, 3.0, 19.3, `+$${ord.reward} Online!`, '#4ade80');
+    this.cb.onToast?.(`🛵 ${ord.customer}'s order delivered! +$${ord.reward}`, 'success');
+    this.state.onlineOrder = null;
+    this.bikeAnim.phase = 'leaving';
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
+  // ---------- VIP GOLDEN CAR (LV 3, EVERY 5 MIN, DROPS NAILS/LOGS/BLUEPRINTS!) ----------
+  deliverVipOrder() {
+    const ord = this.state.vipOrder;
+    if (!ord || this.vipAnim.phase !== 'parked') return;
+    for (const [k, q] of Object.entries(ord.needs)) {
+      if ((this.state.inventory[k] || 0) < q) { audio.playError(); this.cb.onToast?.(`Need ${q}× ${GOODS[k]?.name || k}!`, 'error'); return; }
+    }
+    for (const [k, q] of Object.entries(ord.needs)) this.state.inventory[k] -= q;
+    this.state.coins += ord.coins;
+    this.addToBarn(ord.material.item, ord.material.qty, true); // Always reward upgrade material!
+    this._addXP(ord.xp);
+    const matDef = MATERIALS[ord.material.item];
+    audio.playLevelUp();
+    this._spawnFloat(this.world.vipCar.position.x, 3.2, 19.3, `+${ord.material.qty} ${matDef.emoji} ${matDef.name}!`, '#fde047');
+    this.cb.onToast?.(`👑 VIP Complete! +${ord.material.qty}× ${matDef.emoji} ${matDef.name} & +$${ord.coins}`, 'success');
+    this.state.vipOrder = null;
+    this.vipAnim.phase = 'leaving';
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
+  // ---------- LAND, SELL, GIFT, XP ----------
+  unlockZone(zoneId) {
+    if (this.state.unlockedZones.includes(zoneId)) return;
+    const z = ZONES.find((i) => i.id === zoneId);
+    if (!z) return;
+    if (this.state.level < z.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 ${z.name} unlocks at Lv ${z.unlockLevel}`, 'error'); return; }
     if (this.state.coins < z.cost) { audio.playError(); this.cb.onToast?.(`Need $${z.cost}`, 'error'); return; }
     this.state.coins -= z.cost;
     this.state.unlockedZones.push(zoneId);
-    this._addXP(38);
+    this._addXP(18);
     audio.playLevelUp();
     for (let gz = z.gz0; gz < z.gz0 + z.rows; gz++) {
       for (let gx = z.gx0; gx < z.gx0 + z.cols; gx++) {
         const entry = this.plotMeshes.get(`${gx},${gz}`);
         if (entry) {
           entry.frame.material.color.setHex(0x8f6239);
-          entry.soilMat.map = this.drySoilTex;
-          entry.soilMat.color.setHex(0xffffff);
-          entry.soilMat.needsUpdate = true;
+          entry.soilMat.map = this.drySoilTex; entry.soilMat.color.setHex(0xffffff); entry.soilMat.needsUpdate = true;
         }
       }
     }
     const sign = this.lockedOverlays.get(zoneId);
     if (sign) { sign.el.remove(); this.lockedOverlays.delete(zoneId); }
     this.cb.onToast?.(`Unlocked ${z.name}! (+9 farm plots)`, 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this.cb.onUpdate?.(this.state, this.getExtras());
+  }
+
+  sellGood(itemId, qty = 1) {
+    const have = this.state.inventory[itemId] || 0;
+    const def = GOODS[itemId];
+    if (!def || have < qty) return;
+    this.state.inventory[itemId] -= qty;
+    this.state.coins += def.sell * qty;
+    audio.playCoin();
+    this.cb.onToast?.(`Sold ${qty}× ${def.emoji} for $${def.sell * qty}`, 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
   claimGift() {
     if (!this.state.giftReady) return;
     this.state.giftReady = false;
-    this.state.coins += 90;
-    this._addXP(24);
+    this.state.coins += 120;
+    this._addXP(40);
     audio.playCoin();
-    this.cb.onToast?.('🎁 Daily Farm Gift: +$90 & +24 XP!', 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
-  }
-
-  sellGood(goodId, qty = 1) {
-    const have = this.state.inventory[goodId] || 0;
-    const def = GOODS[goodId];
-    if (!def || have < qty) return;
-    this.state.inventory[goodId] -= qty;
-    const earn = def.sell * qty;
-    this.state.coins += earn;
-    audio.playCoin();
-    this.cb.onToast?.(`Sold ${qty}× ${def.emoji} for $${earn}!`, 'success');
-    this.cb.onUpdate?.(this.state, this._getUIExtras());
+    this.cb.onToast?.('🎁 Welcome Gift: +$120 & +40 XP!', 'success');
+    this.cb.onUpdate?.(this.state, this.getExtras());
   }
 
   _addXP(amount) {
+    if (this.state.level >= MAX_PLAYER_LEVEL) return;
     this.state.xp += amount;
     let leveled = false;
-    while (this.state.xp >= xpForLevel(this.state.level)) {
+    while (this.state.level < MAX_PLAYER_LEVEL && this.state.xp >= xpForLevel(this.state.level)) {
       this.state.xp -= xpForLevel(this.state.level);
       this.state.level += 1;
       leveled = true;
-      const bonus = 80 + this.state.level * 30;
+      const bonus = 80 + this.state.level * 25;
       this.state.coins += bonus;
+      let matMsg = '';
+      // User rule: starting Lv 5, every level-up grants 1 random Barn material!
+      if (this.state.level >= 5) {
+        const drop = rollRandomMaterial();
+        this.addToBarn(drop.item, 1, true);
+        matMsg = ` · +1 ${MATERIALS[drop.item].emoji} ${MATERIALS[drop.item].name}`;
+      }
+      if (this.state.level === VIP_UNLOCK_LEVEL && this.vipAnim.phase === 'locked') {
+        this.vipAnim.phase = 'waiting';
+        this.vipAnim.timer = 4; // First VIP car arrives right away upon reaching Lv 3!
+      }
       const unlocked = getUnlocksAtLevel(this.state.level);
       audio.playLevelUp();
-      const extra = unlocked.length ? ` · Unlocked: ${unlocked.join(', ')}` : '';
-      this.cb.onLevelUp?.(this.state.level, bonus, unlocked);
-      this.cb.onToast?.(`🎉 Level ${this.state.level}! +$${bonus}${extra}`, 'success');
+      this.cb.onToast?.(`🎉 Level ${this.state.level}! +$${bonus}${matMsg}${unlocked.length ? ` · New: ${unlocked.join(', ')}` : ''}`, 'success');
     }
-    if (leveled) {
-      this._refreshLockSigns();
-      this.cb.onBuildDockRefresh?.();
-    }
+    if (leveled) { this._refreshLockSigns(); this.cb.onBuildDockRefresh?.(); }
   }
 
   setSeed(id) {
     const def = CROPS[id];
-    if (!def) return;
-    if (this.state.level < def.unlockLevel) {
-      audio.playError();
-      this.cb.onToast?.(`🔒 ${def.name} unlocks at Level ${def.unlockLevel}!`, 'error');
-      return false;
-    }
-    this.selectedSeed = id;
-    audio.playClick();
-    return true;
+    if (!def) return false;
+    if (this.state.level < def.unlockLevel) { audio.playError(); this.cb.onToast?.(`🔒 ${def.name} unlocks at Lv ${def.unlockLevel}`, 'error'); return false; }
+    this.selectedSeed = id; audio.playClick(); return true;
   }
 
   _spawnParticles(x, y, z, color, count = 8) {
@@ -729,16 +867,12 @@ export class CozyFarmEngine {
 
   _spawnFloat(x, y, z, text, color = '#fff') {
     const el = document.createElement('div');
-    el.className = 'float-pop';
-    el.textContent = text;
-    el.style.color = color;
+    el.className = 'float-pop'; el.textContent = text; el.style.color = color;
     this.overlaysEl.appendChild(el);
     this.floats.push({ el, pos: new THREE.Vector3(x, y, z), life: 0, max: 1.5 });
   }
 
-  _saveState() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.state)); } catch { /* ignore */ }
-  }
+  _saveState() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.state)); } catch { /* ignore */ } }
 
   _loadState() {
     try {
@@ -751,301 +885,306 @@ export class CozyFarmEngine {
 
     if (!this.state.plots || this.state.plots.length === 0) {
       this.state.plots = [];
-      // Level 1 starter: ONLY Wheat planted on Front Field!
       const starters = [
         { gx: 0, gz: 0, crop: 'wheat', progress: 1, stage: 4, watered: true },
-        { gx: 1, gz: 0, crop: 'wheat', progress: 0.72, stage: 3, watered: true },
-        { gx: 2, gz: 0, crop: 'wheat', progress: 0.35, stage: 2, watered: false },
+        { gx: 1, gz: 0, crop: 'wheat', progress: 1, stage: 4, watered: true },
+        { gx: 2, gz: 0, crop: 'wheat', progress: 0.72, stage: 3, watered: true },
       ];
       for (let gz = 0; gz < GRID_ROWS; gz++) {
         for (let gx = 0; gx < GRID_COLS; gx++) {
-          const st = starters.find((s) => s.gx === gx && s.gz === gz);
-          this.state.plots.push(st || { gx, gz, crop: null, progress: 0, watered: false, stage: 0 });
+          this.state.plots.push(starters.find((s) => s.gx === gx && s.gz === gz) || { gx, gz, crop: null, progress: 0, watered: false, stage: 0 });
         }
       }
     }
-    if (!this.state.orders || this.state.orders.length === 0) {
-      this.state.orders = [
-        generateTruckOrder(this.state.level),
-        generateTruckOrder(this.state.level),
-        generateTruckOrder(this.state.level),
-      ];
+    if (!this.state.truckSlots || this.state.truckSlots.length !== 3) {
+      this.state.truckSlots = [0, 1, 2].map(() => ({ order: generateTruckOrder(this.state.level), refreshIn: 0 }));
     }
-    if (!this.state.machines) this.state.machines = {};
+    if (this.state.level >= VIP_UNLOCK_LEVEL) {
+      this.vipAnim.phase = 'waiting';
+      this.vipAnim.timer = 5;
+    }
   }
 
   resetFarm() { localStorage.removeItem(SAVE_KEY); window.location.reload(); }
   saveNow() { this._saveState(); audio.playCoin(); this.cb.onToast?.('Farm saved! 💾', 'success'); }
 
-  _projectToScreen(vec3) {
+  _proj(vec3) {
     const v = vec3.clone().project(this.camera);
-    return {
-      x: (v.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
-      visible: v.z >= -1 && v.z <= 1,
-    };
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight, visible: v.z >= -1 && v.z <= 1 };
   }
 
-  _updateDeliveries(dt) {
+  _updateVehicles(dt) {
     const truck = this.world.truck;
     const bike = this.world.bike;
+    const vip = this.world.vipCar;
 
-    // Small Farm Pickup Truck Delivery Animation!
-    if (this.truckAnim.phase === 'leaving') {
-      truck.position.x += dt * 16;
-      truck.userData.wheels.forEach((w) => (w.rotation.z -= dt * 10));
-      this.dustTimer += dt;
-      if (this.dustTimer > 0.14) {
-        this.dustTimer = 0;
-        this._spawnParticles(truck.position.x - 1.9, 0.35, truck.position.z, 0xd8c3a0, 2);
+    // 1. Truck Slots 2-minute refresh timers
+    for (let i = 0; i < 3; i++) {
+      const slot = this.state.truckSlots[i];
+      if (!slot.order && slot.refreshIn > 0) {
+        slot.refreshIn = Math.max(0, slot.refreshIn - dt);
+        if (slot.refreshIn === 0) {
+          slot.order = generateTruckOrder(this.state.level);
+          this.cb.onToast?.('📋 New Truck Order arrived!', 'info');
+        }
       }
-      if (truck.position.x > 46) {
-        this.truckAnim.phase = 'away';
-        this.truckAnim.waitTimer = 1.6;
-        truck.position.x = -46;
+    }
+
+    // Truck 10-second delivery drive & return
+    if (this.truckAnim.phase === 'leaving') {
+      this.truckAnim.timer -= dt;
+      truck.position.x = Math.min(62, truck.position.x + dt * 22);
+      truck.userData.wheels.forEach((w) => (w.rotation.z -= dt * 11));
+      if (this.truckAnim.timer <= 2.4) {
+        this.truckAnim.phase = 'returning';
+        truck.position.x = -52;
         if (truck.userData.cargo) truck.userData.cargo.visible = false;
       }
-    } else if (this.truckAnim.phase === 'away') {
-      this.truckAnim.waitTimer -= dt;
-      if (this.truckAnim.waitTimer <= 0) this.truckAnim.phase = 'returning';
     } else if (this.truckAnim.phase === 'returning') {
-      truck.position.x += dt * 16;
-      truck.userData.wheels.forEach((w) => (w.rotation.z -= dt * 10));
-      if (truck.position.x >= 6.2) {
-        truck.position.x = 6.2;
+      this.truckAnim.timer = Math.max(0, this.truckAnim.timer - dt);
+      truck.position.x += dt * 24;
+      truck.userData.wheels.forEach((w) => (w.rotation.z -= dt * 11));
+      if (truck.position.x >= 6.4) {
+        truck.position.x = 6.4;
         this.truckAnim.phase = 'parked';
+        this.truckAnim.timer = 0;
         const ord = this.truckAnim.pendingOrder;
         this.truckAnim.pendingOrder = null;
         if (ord) {
           this.state.coins += ord.reward;
-          this.state.stats.truckDone += 1;
           this._addXP(ord.xp);
           audio.playCoin();
-          this._spawnFloat(6.2, 3.0, 17.0, `+$${ord.reward} Truck!`, '#4ade80');
-          this.cb.onToast?.(`💰 Truck returned! +$${ord.reward} & +${ord.xp}XP`, 'success');
+          this._spawnFloat(6.4, 3.0, 17.0, `+$${ord.reward} Truck!`, '#4ade80');
+          this.cb.onToast?.(`💰 Truck returned! +$${ord.reward} · +${ord.xp}XP`, 'success');
         }
-        this.cb.onUpdate?.(this.state, this._getUIExtras());
+        this.cb.onUpdate?.(this.state, this.getExtras());
       }
     }
 
-    // Online Order Delivery Boy on Bike Animation!
-    if (this.bikeAnim.phase === 'waiting_spawn') {
+    // 2. Online Bike Rider (every 2 min!)
+    if (this.bikeAnim.phase === 'waiting') {
       this.bikeAnim.timer -= dt;
       if (this.bikeAnim.timer <= 0) {
         this.state.onlineOrder = generateOnlineOrder(this.state.level);
-        bike.visible = true;
-        bike.position.set(-42, 0.05, 18.8);
+        bike.visible = true; bike.position.set(-56, 0.05, 19.3);
         this.bikeAnim.phase = 'arriving';
         audio.playBikeBell();
-        this.cb.onToast?.(`🛵 Online rider ${this.state.onlineOrder.customer} is arriving!`, 'info');
       }
     } else if (this.bikeAnim.phase === 'arriving') {
-      bike.position.x += dt * 15;
+      bike.position.x += dt * 18;
       bike.userData.wheels.forEach((w) => (w.rotation.z -= dt * 14));
-      if (bike.position.x >= -1.8) {
-        bike.position.x = -1.8;
-        this.bikeAnim.phase = 'parked';
-        this.cb.onUpdate?.(this.state, this._getUIExtras());
+      if (bike.position.x >= -2.2) {
+        bike.position.x = -2.2; this.bikeAnim.phase = 'parked';
+        this.cb.onUpdate?.(this.state, this.getExtras());
       }
     } else if (this.bikeAnim.phase === 'leaving') {
-      bike.position.x += dt * 19;
+      bike.position.x += dt * 22;
       bike.userData.wheels.forEach((w) => (w.rotation.z -= dt * 16));
-      if (bike.position.x > 46) {
+      if (bike.position.x > 62) {
         bike.visible = false;
-        this.bikeAnim.phase = 'waiting_spawn';
-        this.bikeAnim.timer = 14;
+        this.bikeAnim.phase = 'waiting';
+        this.bikeAnim.timer = BIKE_INTERVAL_SEC; // Exact 2 min interval!
       }
     }
 
-    // Update 3D floating Truck & Bike bubbles
-    const tb = this._projectToScreen(new THREE.Vector3(truck.position.x, 2.75, truck.position.z));
-    this.truckBadge.style.left = `${tb.x}px`;
-    this.truckBadge.style.top = `${tb.y}px`;
-    this.truckBadge.style.display = tb.visible && this.truckAnim.phase === 'parked' ? 'flex' : 'none';
-    const readyTruckCount = this.state.orders.filter((o) =>
-      Object.entries(o.needs).every(([k, q]) => (this.state.inventory[k] || 0) >= q)
-    ).length;
-    this.truckBadge.innerHTML = readyTruckCount > 0 ? `🚚 ${readyTruckCount} Ready!` : '🚚 Orders';
-
-    if (this.bikeAnim.phase === 'parked' && this.state.onlineOrder) {
-      const bb = this._projectToScreen(new THREE.Vector3(bike.position.x, 2.8 + Math.sin(this.elapsed * 4.5) * 0.14, bike.position.z));
-      const ord = this.state.onlineOrder;
-      const [gk, gq] = Object.entries(ord.needs)[0];
-      const ok = (this.state.inventory[gk] || 0) >= gq;
-      this.bikeBadge.innerHTML = `🛵 ${GOODS[gk]?.emoji || ''} ${gq} · $${ord.reward}`;
-      this.bikeBadge.classList.remove('hidden');
-      this.bikeBadge.classList.toggle('ready', ok);
-      this.bikeBadge.style.left = `${bb.x}px`;
-      this.bikeBadge.style.top = `${bb.y}px`;
-      this.bikeBadge.style.display = bb.visible ? 'flex' : 'none';
-    } else {
-      this.bikeBadge.classList.add('hidden');
+    // 3. Golden VIP Car (unlocks Lv 3, every 5 min!)
+    if (this.state.level >= VIP_UNLOCK_LEVEL) {
+      if (this.vipAnim.phase === 'locked') { this.vipAnim.phase = 'waiting'; this.vipAnim.timer = 4; }
+      if (this.vipAnim.phase === 'waiting') {
+        this.vipAnim.timer -= dt;
+        if (this.vipAnim.timer <= 0) {
+          this.state.vipOrder = generateVipOrder(this.state.level);
+          vip.visible = true; vip.position.set(-56, 0.05, 19.3);
+          this.vipAnim.phase = 'arriving';
+          audio.playTruckHonk();
+          this.cb.onToast?.('👑 Golden VIP Car is arriving with Barn materials!', 'success');
+        }
+      } else if (this.vipAnim.phase === 'arriving') {
+        vip.position.x += dt * 16;
+        vip.userData.wheels.forEach((w) => (w.rotation.z -= dt * 10));
+        if (vip.position.x >= -8.8) {
+          vip.position.x = -8.8; this.vipAnim.phase = 'parked';
+          this.cb.onUpdate?.(this.state, this.getExtras());
+        }
+      } else if (this.vipAnim.phase === 'leaving') {
+        vip.position.x += dt * 20;
+        vip.userData.wheels.forEach((w) => (w.rotation.z -= dt * 12));
+        if (vip.position.x > 62) {
+          vip.visible = false;
+          this.vipAnim.phase = 'waiting';
+          this.vipAnim.timer = VIP_INTERVAL_SEC; // Exact 5 min interval!
+        }
+      }
+      if (vip.visible && vip.userData.crown) vip.userData.crown.rotation.y += dt * 2.2;
     }
+
+    // 3D Floating Badges for Barn, Shop, Truck, Bike, VIP
+    const placeBadge = (el, v3, show, html) => {
+      if (!show) { el.style.display = 'none'; return; }
+      const p = this._proj(v3);
+      if (html !== undefined) el.innerHTML = html;
+      el.style.left = `${p.x}px`; el.style.top = `${p.y}px`;
+      el.style.display = p.visible ? 'flex' : 'none';
+    };
+    placeBadge(this.barnBadge, new THREE.Vector3(-1.5, 9.5, -16), true, `🏚️ ${this.getBarnUsed()}/${this.getBarnCap()}`);
+    placeBadge(this.shopBadge, new THREE.Vector3(-2.5, 4.9, 13.8), true, '🛒 Shop');
+    const readyTruck = this.state.truckSlots.filter((s) => s.order && Object.entries(s.order.needs).every(([k, q]) => (this.state.inventory[k] || 0) >= q)).length;
+    placeBadge(this.truckBadge, new THREE.Vector3(truck.position.x, 3.0, truck.position.z), this.truckAnim.phase === 'parked', readyTruck > 0 ? `🚚 ${readyTruck} Ready` : '🚚 Truck');
+    if (this.bikeAnim.phase === 'parked' && this.state.onlineOrder) {
+      const [gk, gq] = Object.entries(this.state.onlineOrder.needs)[0];
+      this.bikeBadge.classList.remove('hidden');
+      this.bikeBadge.classList.toggle('ready', (this.state.inventory[gk] || 0) >= gq);
+      placeBadge(this.bikeBadge, new THREE.Vector3(bike.position.x, 2.9 + Math.sin(this.elapsed * 4) * 0.14, bike.position.z), true, `🛵 ${GOODS[gk].emoji}${gq} · $${this.state.onlineOrder.reward}`);
+    } else this.bikeBadge.classList.add('hidden');
+    if (this.vipAnim.phase === 'parked' && this.state.vipOrder) {
+      const m = MATERIALS[this.state.vipOrder.material.item];
+      this.vipBadge.classList.remove('hidden');
+      placeBadge(this.vipBadge, new THREE.Vector3(vip.position.x, 3.3 + Math.sin(this.elapsed * 3.5) * 0.16, vip.position.z), true, `👑 VIP · ${this.state.vipOrder.material.qty}${m.emoji}`);
+    } else this.vipBadge.classList.add('hidden');
   }
 
   _loop(now) {
     requestAnimationFrame(this._loop);
     const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
-    this.lastFrame = now;
-    this.elapsed += dt;
+    this.lastFrame = now; this.elapsed += dt;
 
     if (this.world.windmill?.userData.rotor) this.world.windmill.userData.rotor.rotation.z -= dt * 0.65;
-    for (const c of this.world.clouds) {
-      c.g.position.x += dt * c.speed;
-      if (c.g.position.x > 55) c.g.position.x = -55;
-    }
+    for (const c of this.world.clouds) { c.g.position.x += dt * c.speed; if (c.g.position.x > 65) c.g.position.x = -65; }
 
-    // Farmhouse chimney smoke
-    this.smokeTimer += dt;
-    if (this.smokeTimer > 0.78) {
-      this.smokeTimer = 0;
-      const [sx, sy, sz] = this.world.smokePos;
-      const sm = new THREE.Mesh(new THREE.SphereGeometry(0.28, 7, 7), new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.42 }));
-      sm.position.set(sx, sy, sz);
-      this.scene.add(sm);
-      this.particles.push({ m: sm, vx: 0.45, vy: 1.4, vz: 0.1, life: 0, max: 2.2, smoke: true });
-    }
-
-    // Grow crops
-    const speedMult = this.state.wateringLevel >= 2 ? 1.6 : 1.0;
-    let badgeDirty = false;
+    // Crops grow (watered = 100% speed, dry = 25% speed)
     for (const p of this.state.plots) {
       if (!p.crop) continue;
-      const def = CROPS[p.crop];
-      if (!def) continue;
+      const def = CROPS[p.crop]; if (!def) continue;
       if (p.progress < 1) {
-        p.progress = Math.min(1, p.progress + (dt / def.growTime) * (p.watered ? 1 : 0.25) * speedMult);
+        p.progress = Math.min(1, p.progress + (dt / def.growTime) * (p.watered ? 1 : 0.25));
         const ns = p.progress >= 1 ? 4 : p.progress >= 0.62 ? 3 : p.progress >= 0.3 ? 2 : 1;
-        if (ns !== p.stage) { p.stage = ns; this._renderCropStage(p); if (ns === 4) badgeDirty = true; }
+        if (ns !== p.stage) { p.stage = ns; this._renderCropStage(p); }
       }
       const cm = this.cropMeshes.get(`${p.gx},${p.gz}`);
-      if (cm) {
-        if (cm.userData.popT !== undefined && cm.userData.popT < 1) {
-          cm.userData.popT = Math.min(1, cm.userData.popT + dt * 3.4);
-          const t = cm.userData.popT;
-          cm.scale.set(1, Math.max(0.05, 1 + 1.4 * Math.pow(t - 1, 3) + 0.7 * Math.pow(t - 1, 2)), 1);
+      if (cm && cm.userData.popT < 1) {
+        cm.userData.popT = Math.min(1, cm.userData.popT + dt * 3.4);
+        const t = cm.userData.popT;
+        cm.scale.set(1, Math.max(0.05, 1 + 1.4 * Math.pow(t - 1, 3) + 0.7 * Math.pow(t - 1, 2)), 1);
+      }
+      const k = `${p.gx},${p.gz}`;
+      const b = this.plotBadges.get(k);
+      if (p.progress >= 1) {
+        let el = b;
+        if (!el) {
+          el = document.createElement('button'); el.className = 'world-badge ready-badge';
+          el.addEventListener('click', (e) => { e.stopPropagation(); this._harvestPlot(p, plotToWorld(p.gx, p.gz)); });
+          this.overlaysEl.appendChild(el); this.plotBadges.set(k, el);
         }
-        if (p.progress >= 1) cm.rotation.z = Math.sin(this.elapsed * 3.2 + p.gx) * 0.04;
+        el.textContent = def.emoji;
+        const pos = plotToWorld(p.gx, p.gz);
+        const s = this._proj(new THREE.Vector3(pos.x, 1.85 + Math.sin(this.elapsed * 4 + p.gx) * 0.12, pos.z));
+        el.style.left = `${s.x}px`; el.style.top = `${s.y}px`; el.style.display = s.visible ? 'flex' : 'none';
+      } else if (b) { b.remove(); this.plotBadges.delete(k); }
+    }
+
+    // Fruit Trees
+    for (const [id, def] of Object.entries(TREES)) {
+      const ts = this.state.trees[id]; if (!ts?.owned) continue;
+      if (ts.progress < 1) ts.progress = Math.min(1, ts.progress + dt / def.growTime);
+      const mesh = this.treeMeshes.get(id);
+      if (mesh?.userData.fruits) mesh.userData.fruits.visible = ts.progress >= 1;
+      const bi = this.treeBadges.get(id);
+      if (bi) {
+        if (ts.progress >= 1) {
+          const s = this._proj(bi.pos); bi.el.innerHTML = `${def.emoji}`; bi.el.classList.remove('hidden');
+          bi.el.style.left = `${s.x}px`; bi.el.style.top = `${s.y}px`; bi.el.style.display = s.visible ? 'flex' : 'none';
+        } else bi.el.classList.add('hidden');
       }
     }
 
-    // Crafting machines progress
+    // Machines crafting progress
     for (const [id, def] of Object.entries(MACHINES)) {
-      const ms = this.state.machines[id];
-      if (ms?.owned && ms.busy) {
-        ms.progress += dt / def.craftTime;
-        if (ms.progress >= 1) {
-          ms.busy = false; ms.progress = 0; ms.ready += 1;
-          badgeDirty = true;
-          this.cb.onToast?.(`${def.outputEmoji} ${def.outputName} is ready!`, 'success');
+      const ms = this.state.machines[id]; if (!ms?.owned) continue;
+      const mm = this.machineMeshes.get(id);
+      if (mm?.userData.spin && ms.busy) mm.userData.spin.rotation.z -= dt * 3;
+      if (ms.busy) {
+        const rec = def.recipes.find((r) => r.id === ms.busy);
+        if (rec) {
+          ms.progress += dt / rec.time;
+          if (ms.progress >= 1) {
+            ms.busy = null; ms.progress = 0;
+            ms.ready[rec.output] = (ms.ready[rec.output] || 0) + 1;
+            this.cb.onToast?.(`${rec.emoji} ${rec.name} ready at ${def.name}!`, 'success');
+          }
         }
       }
-      const info = this.machineBadges.get(id);
-      if (info && ms?.ready > 0) {
-        const s = this._projectToScreen(new THREE.Vector3(info.pos.x, info.pos.y + Math.sin(this.elapsed * 3.5) * 0.14, info.pos.z));
-        info.el.innerHTML = `${def.outputEmoji} ×${ms.ready}`;
-        info.el.classList.remove('hidden');
-        info.el.style.left = `${s.x}px`; info.el.style.top = `${s.y}px`;
-        info.el.style.display = s.visible ? 'flex' : 'none';
-      } else if (info) info.el.classList.add('hidden');
+      const bi = this.machineBadges.get(id);
+      if (bi) {
+        const s = this._proj(bi.pos);
+        const readyTotal = Object.values(ms.ready || {}).reduce((a, b) => a + b, 0);
+        if (readyTotal > 0) bi.el.innerHTML = `${def.emoji} Collect ×${readyTotal}`;
+        else if (ms.busy) {
+          const rec = def.recipes.find((r) => r.id === ms.busy);
+          bi.el.innerHTML = `${rec?.emoji || '⚙️'} ${formatTimer((1 - ms.progress) * (rec?.time || 60))}`;
+        } else bi.el.innerHTML = `${def.emoji} ${def.name.split(' ')[0]}`;
+        bi.el.classList.toggle('ready', readyTotal > 0);
+        bi.el.style.left = `${s.x}px`; bi.el.style.top = `${s.y}px`; bi.el.style.display = s.visible ? 'flex' : 'none';
+      }
     }
 
-    // Animals
+    // Feed-first Animals
     for (const [type, def] of Object.entries(ANIMALS)) {
-      const count = this.state.animals[type] || 0;
-      if (count <= 0) continue;
-      this.state.animalTimers[type] = (this.state.animalTimers[type] || 0) + dt * (1 + (count - 1) * 0.4);
-      if (this.state.animalTimers[type] >= def.interval) {
-        this.state.animalTimers[type] -= def.interval;
-        if ((this.state.animalReady[type] || 0) < count * 2) {
-          this.state.animalReady[type] = (this.state.animalReady[type] || 0) + 1;
-          badgeDirty = true;
-        }
+      const count = this.state.animals[type] || 0; if (count <= 0) continue;
+      const as = this.state.animalState[type];
+      if (as.fed && as.ready <= 0) {
+        as.progress += dt / def.produceTime;
+        if (as.progress >= 1) { as.fed = false; as.progress = 0; as.ready = count; }
+      }
+      const bi = this.animalBubbles.get(type);
+      if (bi) {
+        const s = this._proj(bi.pos);
+        if (as.ready > 0) bi.el.innerHTML = `${def.produceEmoji} ×${as.ready}`;
+        else if (as.fed) bi.el.innerHTML = `⏳ ${formatTimer((1 - as.progress) * def.produceTime)}`;
+        else bi.el.innerHTML = `🍽️ Feed ${def.emoji}`;
+        bi.el.style.left = `${s.x}px`; bi.el.style.top = `${s.y}px`; bi.el.style.display = s.visible ? 'flex' : 'none';
       }
     }
     for (const a of this.animalAgents) {
       if (!a.mesh) continue;
       const p = ANIMALS[a.type].pasture;
-      const dx = a.tx - a.mesh.position.x; const dz = a.tz - a.mesh.position.z;
-      const dist = Math.hypot(dx, dz);
+      const dx = a.tx - a.mesh.position.x, dz = a.tz - a.mesh.position.z, dist = Math.hypot(dx, dz);
       if (dist < 0.25) {
         a.wait -= dt;
-        if (a.wait <= 0) {
-          a.tx = p.x + (Math.random() - 0.5) * (p.w - 2.0);
-          a.tz = p.z + (Math.random() - 0.5) * (p.d - 2.0);
-          a.wait = 1.5 + Math.random() * 3.0;
-        }
+        if (a.wait <= 0) { a.tx = p.x + (Math.random() - 0.5) * (p.w - 2); a.tz = p.z + (Math.random() - 0.5) * (p.d - 2); a.wait = 1.6 + Math.random() * 2.8; }
       } else {
         a.mesh.position.x += (dx / dist) * a.speed * dt;
         a.mesh.position.z += (dz / dist) * a.speed * dt;
         a.mesh.rotation.y = Math.atan2(dx, dz);
-        a.hop += dt * 7;
-        a.mesh.position.y = 0.02 + Math.abs(Math.sin(a.hop)) * 0.06;
+        a.hop += dt * 6; a.mesh.position.y = 0.02 + Math.abs(Math.sin(a.hop)) * 0.05;
       }
     }
 
-    // 3D crop & animal badges
-    for (const p of this.state.plots) {
-      const k = `${p.gx},${p.gz}`;
-      const b = this.plotBadges.get(k);
-      if (p.crop && p.progress >= 1) {
-        let el = b;
-        if (!el) {
-          el = document.createElement('button');
-          el.className = 'world-badge ready-badge';
-          el.addEventListener('click', (e) => { e.stopPropagation(); this._harvestPlot(p, plotToWorld(p.gx, p.gz)); });
-          this.overlaysEl.appendChild(el);
-          this.plotBadges.set(k, el);
-        }
-        el.textContent = CROPS[p.crop].emoji;
-        const pos = plotToWorld(p.gx, p.gz);
-        const s = this._projectToScreen(new THREE.Vector3(pos.x, 1.9 + Math.sin(this.elapsed * 4 + p.gx) * 0.14, pos.z));
-        el.style.left = `${s.x}px`; el.style.top = `${s.y}px`;
-        el.style.display = s.visible ? 'flex' : 'none';
-      } else if (b) { b.remove(); this.plotBadges.delete(k); }
-    }
-    for (const [type, info] of this.animalBubbles.entries()) {
-      const ready = this.state.animalReady[type] || 0;
-      if (ready > 0) {
-        const s = this._projectToScreen(new THREE.Vector3(info.pos.x, info.pos.y + Math.sin(this.elapsed * 3.5) * 0.15, info.pos.z));
-        info.el.innerHTML = `${ANIMALS[type].produceEmoji} ×${ready}`;
-        info.el.style.left = `${s.x}px`; info.el.style.top = `${s.y}px`;
-        info.el.classList.remove('hidden');
-        info.el.style.display = s.visible ? 'flex' : 'none';
-      } else info.el.classList.add('hidden');
-    }
     for (const [, sign] of this.lockedOverlays.entries()) {
-      const s = this._projectToScreen(sign.pos);
-      sign.el.style.left = `${s.x}px`; sign.el.style.top = `${s.y}px`;
-      sign.el.style.display = s.visible ? 'flex' : 'none';
+      const s = this._proj(sign.pos);
+      sign.el.style.left = `${s.x}px`; sign.el.style.top = `${s.y}px`; sign.el.style.display = s.visible ? 'flex' : 'none';
     }
 
-    this._updateDeliveries(dt);
+    this._updateVehicles(dt);
 
-    // Particles & floating texts
+    // Particles & floats
     for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
-      pt.life += dt;
-      const t = pt.life / pt.max;
+      const pt = this.particles[i]; pt.life += dt; const t = pt.life / pt.max;
       if (t >= 1) { this.scene.remove(pt.m); pt.m.geometry.dispose(); pt.m.material.dispose(); this.particles.splice(i, 1); continue; }
-      pt.m.position.x += pt.vx * dt; pt.m.position.y += pt.vy * dt; pt.m.position.z += pt.vz * dt;
-      if (!pt.smoke) pt.vy -= 7.5 * dt;
-      else pt.m.scale.setScalar(1 + t * 2.2);
-      pt.m.material.opacity = (pt.smoke ? 0.36 : 0.9) * (1 - t);
+      pt.m.position.x += pt.vx * dt; pt.m.position.y += pt.vy * dt; pt.m.position.z += pt.vz * dt; pt.vy -= 7.5 * dt;
+      pt.m.material.opacity = 0.9 * (1 - t);
     }
     for (let i = this.floats.length - 1; i >= 0; i--) {
-      const f = this.floats[i];
-      f.life += dt;
-      const t = f.life / f.max;
+      const f = this.floats[i]; f.life += dt; const t = f.life / f.max;
       if (t >= 1) { f.el.remove(); this.floats.splice(i, 1); continue; }
-      const s = this._projectToScreen(f.pos.clone().add(new THREE.Vector3(0, t * 1.9, 0)));
-      f.el.style.left = `${s.x}px`; f.el.style.top = `${s.y}px`;
-      f.el.style.opacity = String(1 - Math.pow(t, 1.8));
+      const s = this._proj(f.pos.clone().add(new THREE.Vector3(0, t * 1.9, 0)));
+      f.el.style.left = `${s.x}px`; f.el.style.top = `${s.y}px`; f.el.style.opacity = String(1 - Math.pow(t, 1.8));
     }
 
+    this.uiTickTimer += dt;
+    if (this.uiTickTimer >= 0.5) { this.uiTickTimer = 0; this.cb.onUpdate?.(this.state, this.getExtras()); }
     this.saveTimer += dt;
-    if (this.saveTimer >= 10) { this.saveTimer = 0; this._saveState(); }
-    if (badgeDirty) this.cb.onUpdate?.(this.state, this._getUIExtras());
+    if (this.saveTimer >= 12) { this.saveTimer = 0; this._saveState(); }
+
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }
